@@ -1,6 +1,7 @@
 import './styles.css';
 import { Chess } from 'chess.js';
-import { PIECE_IMAGES, UNICODE_PIECES } from './pieces.js';
+import { PIECE_IMAGES } from './pieces.js';
+import { ICONS, getBadgeHtml } from './icons.js';
 import { sound } from './sound.js';
 import {
   classifyMove,
@@ -188,9 +189,25 @@ const online = new OnlineManager({
   },
   onResign(color) {
     const winner = color === 'w' ? 'Чёрные' : 'Белые';
-    showGameOver('🏳', 'Соперник сдался', `Победа: ${winner}`);
+    showGameOver(ICONS.flag, 'Соперник сдался', `Победа: ${winner}`);
   },
 });
+
+function initStaticIcons() {
+  const brandIcon = $('brand-icon');
+  if (brandIcon) brandIcon.innerHTML = ICONS.knight;
+  $('btn-sound').innerHTML = ICONS.soundOn;
+  $('btn-flip').innerHTML = ICONS.flip;
+
+  document.querySelectorAll('[data-ico]').forEach((el) => {
+    const key = el.getAttribute('data-ico');
+    if (ICONS[key]) el.innerHTML = ICONS[key];
+  });
+  document.querySelectorAll('[data-badge-ico]').forEach((el) => {
+    const key = el.getAttribute('data-badge-ico');
+    el.innerHTML = getBadgeHtml(key, '');
+  });
+}
 
 function updatePlayerLabels() {
   const topIsWhite = state.flipped;
@@ -209,20 +226,20 @@ function updatePlayerLabels() {
       (state.playerColor === 'b' && state.flipped)
     ) {
       topName.textContent = botLabel;
-      topAvatar.textContent = '🤖';
+      topAvatar.innerHTML = ICONS.bot;
       bottomName.textContent = userLabel;
-      bottomAvatar.textContent = state.playerColor === 'w' ? '♔' : '♚';
+      bottomAvatar.innerHTML = state.playerColor === 'w' ? ICONS.kingWhite : ICONS.kingBlack;
     } else {
       topName.textContent = userLabel;
-      topAvatar.textContent = state.playerColor === 'w' ? '♔' : '♚';
+      topAvatar.innerHTML = state.playerColor === 'w' ? ICONS.kingWhite : ICONS.kingBlack;
       bottomName.textContent = botLabel;
-      bottomAvatar.textContent = '🤖';
+      bottomAvatar.innerHTML = ICONS.bot;
     }
   } else if (state.mode === 'local') {
     topName.textContent = topIsWhite ? 'Белые (Игрок 1)' : 'Чёрные (Игрок 2)';
-    topAvatar.textContent = topIsWhite ? '♔' : '♚';
+    topAvatar.innerHTML = topIsWhite ? ICONS.kingWhite : ICONS.kingBlack;
     bottomName.textContent = topIsWhite ? 'Чёрные (Игрок 2)' : 'Белые (Игрок 1)';
-    bottomAvatar.textContent = topIsWhite ? '♚' : '♔';
+    bottomAvatar.innerHTML = topIsWhite ? ICONS.kingBlack : ICONS.kingWhite;
   } else {
     const mySide = state.playerColor === 'w' ? 'Белые' : 'Чёрные';
     const oppSide = state.playerColor === 'w' ? 'Чёрные' : 'Белые';
@@ -231,14 +248,14 @@ function updatePlayerLabels() {
       (state.playerColor === 'b' && state.flipped)
     ) {
       topName.textContent = `Соперник (${oppSide})`;
-      topAvatar.textContent = '🌐';
+      topAvatar.innerHTML = ICONS.globe;
       bottomName.textContent = `Вы (${mySide})`;
-      bottomAvatar.textContent = state.playerColor === 'w' ? '♔' : '♚';
+      bottomAvatar.innerHTML = state.playerColor === 'w' ? ICONS.kingWhite : ICONS.kingBlack;
     } else {
       topName.textContent = `Вы (${mySide})`;
-      topAvatar.textContent = state.playerColor === 'w' ? '♔' : '♚';
+      topAvatar.innerHTML = state.playerColor === 'w' ? ICONS.kingWhite : ICONS.kingBlack;
       bottomName.textContent = `Соперник (${oppSide})`;
-      bottomAvatar.textContent = '🌐';
+      bottomAvatar.innerHTML = ICONS.globe;
     }
   }
 }
@@ -314,8 +331,8 @@ function renderBoard(boardChanged = true) {
       if (cell.lastBadgeKey !== badgeKey) {
         cell.lastBadgeKey = badgeKey;
         cell.badgeEl.className = `move-badge ${state.lastBadge.type}`;
-        cell.badgeEl.textContent = state.lastBadge.symbol;
-        cell.badgeEl.title = `${state.lastBadge.label} (${state.lastBadge.symbol})`;
+        cell.badgeEl.innerHTML = getBadgeHtml(state.lastBadge.type, state.lastBadge.symbol);
+        cell.badgeEl.title = state.lastBadge.label;
       }
     } else if (cell.lastBadgeKey !== '') {
       cell.lastBadgeKey = '';
@@ -588,7 +605,7 @@ function updateFeedbackBanner(move, result) {
 
   card.className = `panel-card eval-feedback ${result.type}`;
   badge.className = `feedback-badge ${result.type}`;
-  badge.textContent = result.symbol;
+  badge.innerHTML = getBadgeHtml(result.type, result.symbol);
 
   const side = move.color === 'w' ? 'Белые' : 'Чёрные';
   title.textContent = `${result.label}: ${move.san} (${side})`;
@@ -618,7 +635,7 @@ function createMoveCell(entry, isLatest) {
   if (entry) {
     const mini = document.createElement('span');
     mini.className = entry.type ? `mini-badge ${entry.type}` : 'mini-badge';
-    mini.textContent = entry.symbol || '·';
+    mini.innerHTML = getBadgeHtml(entry.type, entry.symbol);
     mini.title = entry.label || '';
 
     const san = document.createElement('span');
@@ -638,7 +655,7 @@ function updateMoveHistoryBadge(moveIdx, entry) {
   const badge = row.children[colIdx].querySelector('.mini-badge');
   if (badge) {
     badge.className = entry.type ? `mini-badge ${entry.type}` : 'mini-badge';
-    badge.textContent = entry.symbol;
+    badge.innerHTML = getBadgeHtml(entry.type, entry.symbol);
     badge.title = entry.label;
   }
 }
@@ -733,8 +750,14 @@ function updateCapturedPieces() {
     matBlack += countB[p] * (PIECE_VALUES[p] / 100);
     const missB = Math.max(0, initial[p] - countB[p]);
     const missW = Math.max(0, initial[p] - countW[p]);
-    for (let i = 0; i < missB; i++) capturedByWhite.push(UNICODE_PIECES['b' + p.toUpperCase()]);
-    for (let i = 0; i < missW; i++) capturedByBlack.push(UNICODE_PIECES['w' + p.toUpperCase()]);
+    const bKey = 'b' + p.toUpperCase();
+    const wKey = 'w' + p.toUpperCase();
+    for (let i = 0; i < missB; i++) {
+      capturedByWhite.push(`<img class="cap-piece" src="${PIECE_IMAGES[bKey]}" alt="" />`);
+    }
+    for (let i = 0; i < missW; i++) {
+      capturedByBlack.push(`<img class="cap-piece" src="${PIECE_IMAGES[wKey]}" alt="" />`);
+    }
   }
 
   const diff = Math.round(matWhite - matBlack);
@@ -751,31 +774,31 @@ function updateCapturedPieces() {
 function checkGameOver() {
   if (state.chess.isCheckmate()) {
     const winner = state.chess.turn() === 'w' ? 'Победа чёрных!' : 'Победа белых!';
-    showGameOver('🏆', 'Мат!', winner);
+    showGameOver(ICONS.trophy, 'Мат!', winner);
     return true;
   }
   if (state.chess.isStalemate()) {
-    showGameOver('🤝', 'Пат', 'Ничья — нет возможных ходов');
+    showGameOver(ICONS.draw, 'Пат', 'Ничья — нет возможных ходов');
     return true;
   }
   if (state.chess.isThreefoldRepetition()) {
-    showGameOver('🤝', 'Ничья', 'Троекратное повторение позиции');
+    showGameOver(ICONS.draw, 'Ничья', 'Троекратное повторение позиции');
     return true;
   }
   if (state.chess.isInsufficientMaterial()) {
-    showGameOver('🤝', 'Ничья', 'Недостаточно фигур для мата');
+    showGameOver(ICONS.draw, 'Ничья', 'Недостаточно фигур для мата');
     return true;
   }
   if (state.chess.isDraw()) {
-    showGameOver('🤝', 'Ничья', 'Правило 50 ходов');
+    showGameOver(ICONS.draw, 'Ничья', 'Правило 50 ходов');
     return true;
   }
   return false;
 }
 
-function showGameOver(icon, title, subtitle) {
+function showGameOver(iconHtml, title, subtitle) {
   state.gameOver = true;
-  $('gameover-icon').textContent = icon;
+  $('gameover-icon').innerHTML = iconHtml;
   $('gameover-title').textContent = title;
   $('gameover-subtitle').textContent = subtitle;
 
@@ -816,10 +839,10 @@ function resetGame(broadcast = true) {
 
   $('eval-feedback').className = 'panel-card eval-feedback';
   $('feedback-badge').className = 'feedback-badge neutral';
-  $('feedback-badge').textContent = '♟';
+  $('feedback-badge').innerHTML = ICONS.pawn;
   $('feedback-title').textContent = 'Новая партия';
   $('feedback-desc').textContent =
-    'Сделайте ход — справа сверху от фигуры сразу появится значок оценки (!!, !, ★, ?!, ?, ??).';
+    'Сделайте ход — справа сверху от фигуры сразу появится значок оценки (!!, !, ?!, ?, ?? и др.).';
   $('feedback-extra').classList.add('hidden');
 
   updateEvalBar(0);
@@ -900,7 +923,7 @@ $('btn-flip').addEventListener('click', () => {
 
 $('btn-sound').addEventListener('click', (e) => {
   sound.enabled = !sound.enabled;
-  e.target.textContent = sound.enabled ? '🔊' : '🔇';
+  e.currentTarget.innerHTML = sound.enabled ? ICONS.soundOn : ICONS.soundOff;
 });
 
 $('btn-undo').addEventListener('click', () => {
@@ -937,7 +960,7 @@ $('btn-resign').addEventListener('click', () => {
   const loserColor = state.mode === 'local' ? state.chess.turn() : state.playerColor;
   if (state.mode === 'online') online.sendResign(loserColor);
   const winner = loserColor === 'w' ? 'Чёрные' : 'Белые';
-  showGameOver('🏳', 'Сдача партии', `Победа: ${winner}`);
+  showGameOver(ICONS.flag, 'Сдача партии', `Победа: ${winner}`);
 });
 
 // Online room handlers
@@ -967,7 +990,8 @@ $('btn-join-room').addEventListener('click', () => {
   online.joinRoom(code);
 });
 
-// Initialize persistent board DOM and start
+// Initialize icons, persistent board DOM, and start
+initStaticIcons();
 initBoardDOM();
 const urlParams = new URLSearchParams(window.location.search);
 const roomParam = urlParams.get('room');

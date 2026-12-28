@@ -109,8 +109,3 @@ const RAW_PIECES = {
 export const PIECE_IMAGES = Object.fromEntries(
   Object.entries(RAW_PIECES).map(([k, v]) => [k, svgToDataUri(v)])
 );
-
-export const UNICODE_PIECES = {
-  wK: '♔', wQ: '♕', wR: '♖', wB: '♗', wN: '♘', wP: '♙',
-  bK: '♚', bQ: '♛', bR: '♜', bB: '♝', bN: '♞', bP: '♟',
-};

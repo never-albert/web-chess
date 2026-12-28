@@ -70,9 +70,49 @@ body {
 }
 
 .brand-icon {
-  font-size: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
   color: var(--accent);
-  line-height: 1;
+}
+
+.svg-ico {
+  width: 17px;
+  height: 17px;
+  display: block;
+  flex-shrink: 0;
+}
+
+.brand-icon .svg-ico {
+  width: 22px;
+  height: 22px;
+}
+
+.svg-ico.svg-lg {
+  width: 40px;
+  height: 40px;
+  margin: 0 auto;
+  color: var(--accent);
+}
+
+.btn-ico {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 6px;
+}
+
+.badge-svg {
+  width: 60%;
+  height: 60%;
+  display: block;
+}
+
+.cap-piece {
+  width: 16px;
+  height: 16px;
+  display: block;
 }
 
 .brand-name {
@@ -100,6 +140,9 @@ body {
 }
 
 .mode-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border: none;
   background: transparent;
   color: var(--muted);
@@ -164,6 +207,9 @@ button:active {
 }
 
 .secondary-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   background: var(--surface-2);
   color: var(--text);
   border: 1px solid var(--border);
@@ -178,6 +224,9 @@ button:active {
 }
 
 .danger-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   background: rgba(202, 52, 49, 0.16);
   color: #ff7b78;
   border: 1px solid rgba(202, 52, 49, 0.35);

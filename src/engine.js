@@ -493,7 +493,7 @@ export const CLASSIFICATIONS = {
   },
   book: {
     key: 'book',
-    symbol: '📖',
+    symbol: 'B',
     label: 'Книжный',
     color: '#a88865',
     desc: 'Классический теоретический ход дебюта.',

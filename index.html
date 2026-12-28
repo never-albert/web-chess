@@ -10,18 +10,18 @@
   <div id="app">
     <header class="topbar">
       <div class="brand">
-        <span class="brand-icon">♞</span>
+        <span class="brand-icon" id="brand-icon"></span>
         <span class="brand-name">ChessPulse</span>
         <span class="brand-tag">Онлайн + Анализ ходов</span>
       </div>
       <div class="mode-tabs" id="mode-tabs" role="tablist">
-        <button type="button" class="mode-btn active" data-mode="ai">🤖 Против бота</button>
-        <button type="button" class="mode-btn" data-mode="local">👥 На двоих</button>
-        <button type="button" class="mode-btn" data-mode="online">🌐 Онлайн с другом</button>
+        <button type="button" class="mode-btn active" data-mode="ai"><span class="btn-ico" data-ico="bot"></span><span>Против бота</span></button>
+        <button type="button" class="mode-btn" data-mode="local"><span class="btn-ico" data-ico="users"></span><span>На двоих</span></button>
+        <button type="button" class="mode-btn" data-mode="online"><span class="btn-ico" data-ico="globe"></span><span>Онлайн с другом</span></button>
       </div>
       <div class="topbar-actions">
-        <button type="button" id="btn-sound" class="icon-btn" title="Звук">🔊</button>
-        <button type="button" id="btn-flip" class="icon-btn" title="Перевернуть доску">⇅</button>
+        <button type="button" id="btn-sound" class="icon-btn" title="Звук"></button>
+        <button type="button" id="btn-flip" class="icon-btn" title="Перевернуть доску"></button>
         <button type="button" id="btn-new" class="primary-btn">Новая партия</button>
       </div>
     </header>
@@ -31,7 +31,7 @@
       <section class="board-section">
         <div class="player-bar top-player" id="top-player">
           <div class="player-info">
-            <span class="player-avatar" id="top-avatar">🤖</span>
+            <span class="player-avatar" id="top-avatar"></span>
             <div>
               <div class="player-name" id="top-name">Бот (Средний)</div>
               <div class="captured-row" id="top-captured"></div>
@@ -64,13 +64,13 @@
             <!-- Game Over Overlay -->
             <div class="gameover-overlay hidden" id="gameover-overlay">
               <div class="gameover-card">
-                <div class="gameover-icon" id="gameover-icon">🏆</div>
+                <div class="gameover-icon" id="gameover-icon"></div>
                 <h2 id="gameover-title">Мат!</h2>
                 <p id="gameover-subtitle">Победа белых</p>
                 <div class="gameover-stats" id="gameover-stats"></div>
                 <div class="gameover-actions">
-                  <button id="btn-gameover-new" class="primary-btn">Играть снова</button>
-                  <button id="btn-gameover-close" class="secondary-btn">Смотреть доску</button>
+                  <button type="button" id="btn-gameover-new" class="primary-btn">Играть снова</button>
+                  <button type="button" id="btn-gameover-close" class="secondary-btn">Смотреть доску</button>
                 </div>
               </div>
             </div>
@@ -79,7 +79,7 @@
 
         <div class="player-bar bottom-player" id="bottom-player">
           <div class="player-info">
-            <span class="player-avatar" id="bottom-avatar">♔</span>
+            <span class="player-avatar" id="bottom-avatar"></span>
             <div>
               <div class="player-name" id="bottom-name">Вы (Белые)</div>
               <div class="captured-row" id="bottom-captured"></div>
@@ -119,25 +119,25 @@
             <span id="online-status">Создайте комнату или введите код друга</span>
           </div>
           <div class="online-actions">
-            <button id="btn-create-room" class="primary-btn full">Создать комнату (Белые)</button>
+            <button type="button" id="btn-create-room" class="primary-btn full">Создать комнату (Белые)</button>
           </div>
           <div class="room-code-box hidden" id="room-code-box">
             <div class="room-code-label">Код комнаты / ссылка для друга:</div>
             <div class="room-code-row">
               <input type="text" id="room-code-display" readonly />
-              <button id="btn-copy-link" class="secondary-btn">Копировать</button>
+              <button type="button" id="btn-copy-link" class="secondary-btn">Копировать</button>
             </div>
           </div>
           <div class="join-row">
             <input type="text" id="join-room-input" placeholder="Введите код комнаты..." />
-            <button id="btn-join-room" class="secondary-btn">Войти</button>
+            <button type="button" id="btn-join-room" class="secondary-btn">Войти</button>
           </div>
         </div>
 
         <!-- Move Evaluation Banner -->
         <div class="panel-card eval-feedback" id="eval-feedback">
           <div class="feedback-header">
-            <div class="feedback-badge neutral" id="feedback-badge">♟</div>
+            <div class="feedback-badge neutral" id="feedback-badge"></div>
             <div class="feedback-text">
               <div class="feedback-title" id="feedback-title">Сделайте первый ход</div>
               <div class="feedback-desc" id="feedback-desc">После каждого хода рядом с фигурой появится оценка: бриллиантовый, лучший, неточность, ошибка или зевок.</div>
@@ -154,9 +154,9 @@
           <div class="badge-grid" id="badge-grid">
             <div class="badge-stat" data-type="brilliant"><span class="mini-badge brilliant">!!</span><span class="stat-label">Бриллиант</span><span class="stat-val" id="stat-brilliant">0</span></div>
             <div class="badge-stat" data-type="great"><span class="mini-badge great">!</span><span class="stat-label">Отличный</span><span class="stat-val" id="stat-great">0</span></div>
-            <div class="badge-stat" data-type="best"><span class="mini-badge best">★</span><span class="stat-label">Лучший</span><span class="stat-val" id="stat-best">0</span></div>
-            <div class="badge-stat" data-type="good"><span class="mini-badge good">✓</span><span class="stat-label">Хороший</span><span class="stat-val" id="stat-good">0</span></div>
-            <div class="badge-stat" data-type="book"><span class="mini-badge book">📖</span><span class="stat-label">Книжный</span><span class="stat-val" id="stat-book">0</span></div>
+            <div class="badge-stat" data-type="best"><span class="mini-badge best" data-badge-ico="best"></span><span class="stat-label">Лучший</span><span class="stat-val" id="stat-best">0</span></div>
+            <div class="badge-stat" data-type="good"><span class="mini-badge good" data-badge-ico="good"></span><span class="stat-label">Хороший</span><span class="stat-val" id="stat-good">0</span></div>
+            <div class="badge-stat" data-type="book"><span class="mini-badge book" data-badge-ico="book"></span><span class="stat-label">Книжный</span><span class="stat-val" id="stat-book">0</span></div>
             <div class="badge-stat" data-type="inaccuracy"><span class="mini-badge inaccuracy">?!</span><span class="stat-label">Неточность</span><span class="stat-val" id="stat-inaccuracy">0</span></div>
             <div class="badge-stat" data-type="mistake"><span class="mini-badge mistake">?</span><span class="stat-label">Ошибка</span><span class="stat-val" id="stat-mistake">0</span></div>
             <div class="badge-stat" data-type="blunder"><span class="mini-badge blunder">??</span><span class="stat-label">Зевок</span><span class="stat-val" id="stat-blunder">0</span></div>
@@ -172,8 +172,8 @@
             <div class="empty-moves">Ходов пока нет</div>
           </div>
           <div class="history-controls">
-            <button id="btn-undo" class="secondary-btn" title="Отменить ход">↩ Отменить</button>
-            <button id="btn-resign" class="danger-btn" title="Сдаться">🏳 Сдаться</button>
+            <button type="button" id="btn-undo" class="secondary-btn" title="Отменить ход"><span class="btn-ico" data-ico="undo"></span><span>Отменить</span></button>
+            <button type="button" id="btn-resign" class="danger-btn" title="Сдаться"><span class="btn-ico" data-ico="flag"></span><span>Сдаться</span></button>
           </div>
         </div>
       </aside>
