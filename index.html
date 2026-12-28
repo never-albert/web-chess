@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Шахматы Онлайн — Анализ ходов в реальном времени</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+</head>
+<body>
+  <div id="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-icon">♞</span>
+        <span class="brand-name">ChessPulse</span>
+        <span class="brand-tag">Онлайн + Анализ ходов</span>
+      </div>
+      <div class="mode-tabs" role="tablist">
+        <button class="mode-btn active" data-mode="ai">🤖 Против бота</button>
+        <button class="mode-btn" data-mode="local">👥 На двоих</button>
+        <button class="mode-btn" data-mode="online">🌐 Онлайн с другом</button>
+      </div>
+      <div class="topbar-actions">
+        <button id="btn-sound" class="icon-btn" title="Звук">🔊</button>
+        <button id="btn-flip" class="icon-btn" title="Перевернуть доску">⇅</button>
+        <button id="btn-new" class="primary-btn">Новая партия</button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <!-- Left: Eval Bar + Board -->
+      <section class="board-section">
+        <div class="player-bar top-player" id="top-player">
+          <div class="player-info">
+            <span class="player-avatar" id="top-avatar">🤖</span>
+            <div>
+              <div class="player-name" id="top-name">Бот (Средний)</div>
+              <div class="captured-row" id="top-captured"></div>
+            </div>
+          </div>
+          <div class="player-right">
+            <span class="accuracy-pill" id="top-accuracy" title="Точность игры">Точность: —</span>
+            <div class="turn-dot" id="top-turn"></div>
+          </div>
+        </div>
+
+        <div class="board-stage">
+          <!-- Evaluation Bar -->
+          <div class="eval-bar" id="eval-bar" title="Оценка позиции">
+            <div class="eval-fill-black" id="eval-fill-black"></div>
+            <span class="eval-label top" id="eval-label-top"></span>
+            <span class="eval-label bottom" id="eval-label-bottom">0.0</span>
+          </div>
+
+          <!-- Chess Board Wrapper -->
+          <div class="board-wrap" id="board-wrap">
+            <div class="board" id="board"></div>
+            <svg class="arrow-overlay" id="arrow-overlay" viewBox="0 0 800 800" preserveAspectRatio="none"></svg>
+            <!-- Promotion Modal -->
+            <div class="promo-modal hidden" id="promo-modal">
+              <div class="promo-card">
+                <div class="promo-title">Превращение пешки</div>
+                <div class="promo-choices" id="promo-choices"></div>
+              </div>
+            </div>
+            <!-- Game Over Overlay -->
+            <div class="gameover-overlay hidden" id="gameover-overlay">
+              <div class="gameover-card">
+                <div class="gameover-icon" id="gameover-icon">🏆</div>
+                <h2 id="gameover-title">Мат!</h2>
+                <p id="gameover-subtitle">Победа белых</p>
+                <div class="gameover-stats" id="gameover-stats"></div>
+                <div class="gameover-actions">
+                  <button id="btn-gameover-new" class="primary-btn">Играть снова</button>
+                  <button id="btn-gameover-close" class="secondary-btn">Смотреть доску</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="player-bar bottom-player" id="bottom-player">
+          <div class="player-info">
+            <span class="player-avatar" id="bottom-avatar">♔</span>
+            <div>
+              <div class="player-name" id="bottom-name">Вы (Белые)</div>
+              <div class="captured-row" id="bottom-captured"></div>
+            </div>
+          </div>
+          <div class="player-right">
+            <span class="accuracy-pill" id="bottom-accuracy" title="Точность игры">Точность: —</span>
+            <div class="turn-dot active" id="bottom-turn"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right: Analysis, Controls & History -->
+      <aside class="side-panel">
+        <!-- Mode-specific controls -->
+        <div class="panel-card mode-card" id="ai-settings">
+          <div class="card-row">
+            <label for="ai-level">Сложность бота</label>
+            <select id="ai-level">
+              <option value="1">Новичок (~800)</option>
+              <option value="2" selected>Средний (~1300)</option>
+              <option value="3">Сильный (~1750)</option>
+            </select>
+          </div>
+          <div class="card-row">
+            <label for="player-color">Ваш цвет</label>
+            <select id="player-color">
+              <option value="w" selected>Белые</option>
+              <option value="b">Чёрные</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="panel-card mode-card hidden" id="online-settings">
+          <div class="online-status-row">
+            <span class="status-dot" id="online-dot"></span>
+            <span id="online-status">Создайте комнату или введите код друга</span>
+          </div>
+          <div class="online-actions">
+            <button id="btn-create-room" class="primary-btn full">Создать комнату (Белые)</button>
+          </div>
+          <div class="room-code-box hidden" id="room-code-box">
+            <div class="room-code-label">Код комнаты / ссылка для друга:</div>
+            <div class="room-code-row">
+              <input type="text" id="room-code-display" readonly />
+              <button id="btn-copy-link" class="secondary-btn">Копировать</button>
+            </div>
+          </div>
+          <div class="join-row">
+            <input type="text" id="join-room-input" placeholder="Введите код комнаты..." />
+            <button id="btn-join-room" class="secondary-btn">Войти</button>
+          </div>
+        </div>
+
+        <!-- Move Evaluation Banner -->
+        <div class="panel-card eval-feedback" id="eval-feedback">
+          <div class="feedback-header">
+            <div class="feedback-badge neutral" id="feedback-badge">♟</div>
+            <div class="feedback-text">
+              <div class="feedback-title" id="feedback-title">Сделайте первый ход</div>
+              <div class="feedback-desc" id="feedback-desc">После каждого хода рядом с фигурой появится оценка: бриллиантовый, лучший, неточность, ошибка или зевок.</div>
+            </div>
+          </div>
+          <div class="feedback-extra hidden" id="feedback-extra">
+            <button id="btn-show-best" class="tiny-btn">Показать лучший ход</button>
+            <span class="eval-delta" id="feedback-delta"></span>
+          </div>
+        </div>
+
+        <!-- Classification Summary Legend -->
+        <div class="panel-card stats-card">
+          <div class="card-title">Оценки ходов в партии</div>
+          <div class="badge-grid" id="badge-grid">
+            <div class="badge-stat" data-type="brilliant"><span class="mini-badge brilliant">!!</span><span class="stat-label">Бриллиант</span><span class="stat-val" id="stat-brilliant">0</span></div>
+            <div class="badge-stat" data-type="great"><span class="mini-badge great">!</span><span class="stat-label">Отличный</span><span class="stat-val" id="stat-great">0</span></div>
+            <div class="badge-stat" data-type="best"><span class="mini-badge best">★</span><span class="stat-label">Лучший</span><span class="stat-val" id="stat-best">0</span></div>
+            <div class="badge-stat" data-type="good"><span class="mini-badge good">✓</span><span class="stat-label">Хороший</span><span class="stat-val" id="stat-good">0</span></div>
+            <div class="badge-stat" data-type="book"><span class="mini-badge book">📖</span><span class="stat-label">Книжный</span><span class="stat-val" id="stat-book">0</span></div>
+            <div class="badge-stat" data-type="inaccuracy"><span class="mini-badge inaccuracy">?!</span><span class="stat-label">Неточность</span><span class="stat-val" id="stat-inaccuracy">0</span></div>
+            <div class="badge-stat" data-type="mistake"><span class="mini-badge mistake">?</span><span class="stat-label">Ошибка</span><span class="stat-val" id="stat-mistake">0</span></div>
+            <div class="badge-stat" data-type="blunder"><span class="mini-badge blunder">??</span><span class="stat-label">Зевок</span><span class="stat-val" id="stat-blunder">0</span></div>
+          </div>
+        </div>
+
+        <!-- Move History -->
+        <div class="panel-card history-card">
+          <div class="history-header">
+            <span class="card-title">История ходов</span>
+            <label class="toggle-arrow">
+              <input type="checkbox" id="chk-best-arrow" checked />
+              <span>Стрелка лучшего хода</span>
+            </label>
+          </div>
+          <div class="moves-list" id="moves-list">
+            <div class="empty-moves">Ходов пока нет</div>
+          </div>
+          <div class="history-controls">
+            <button id="btn-undo" class="secondary-btn" title="Отменить ход">↩ Отменить</button>
+            <button id="btn-hint" class="secondary-btn" title="Подсказка">💡 Подсказка</button>
+            <button id="btn-resign" class="danger-btn" title="Сдаться">🏳 Сдаться</button>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

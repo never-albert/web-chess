@@ -1,0 +1,132 @@
+import Peer from 'peerjs';
+
+// Lightweight WebRTC P2P multiplayer via PeerJS (works 100% statically on GitHub Pages)
+const ROOM_PREFIX = 'chesspulse-room-';
+
+function randomCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = '';
+  for (let i = 0; i < 6; i++) {
+    out += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return out;
+}
+
+export class OnlineManager {
+  constructor({ onStatus, onMove, onReset, onResign, onConnected }) {
+    this.peer = null;
+    this.conn = null;
+    this.roomCode = null;
+    this.myColor = 'w';
+    this.onStatus = onStatus;
+    this.onMove = onMove;
+    this.onReset = onReset;
+    this.onResign = onResign;
+    this.onConnected = onConnected;
+  }
+
+  destroy() {
+    if (this.conn) {
+      try { this.conn.close(); } catch {}
+      this.conn = null;
+    }
+    if (this.peer) {
+      try { this.peer.destroy(); } catch {}
+      this.peer = null;
+    }
+    this.roomCode = null;
+  }
+
+  isConnected() {
+    return Boolean(this.conn && this.conn.open);
+  }
+
+  createRoom() {
+    this.destroy();
+    const code = randomCode();
+    this.roomCode = code;
+    this.myColor = 'w';
+    this.onStatus('connecting', `Создание комнаты ${code}...`);
+
+    this.peer = new Peer(ROOM_PREFIX + code);
+
+    this.peer.on('open', () => {
+      this.onStatus('waiting', `Ожидание соперника... Код: ${code}`);
+    });
+
+    this.peer.on('connection', (conn) => {
+      if (this.conn && this.conn.open) {
+        conn.close();
+        return;
+      }
+      this.conn = conn;
+      this._bindConn(conn);
+    });
+
+    this.peer.on('error', (err) => {
+      this.onStatus('error', `Ошибка подключения: ${err.type || err.message}`);
+    });
+
+    return code;
+  }
+
+  joinRoom(rawCode) {
+    const code = rawCode.trim().toUpperCase();
+    if (!code) return;
+    this.destroy();
+    this.roomCode = code;
+    this.myColor = 'b';
+    this.onStatus('connecting', `Подключение к комнате ${code}...`);
+
+    this.peer = new Peer();
+
+    this.peer.on('open', () => {
+      const conn = this.peer.connect(ROOM_PREFIX + code, { reliable: true });
+      this.conn = conn;
+      this._bindConn(conn);
+    });
+
+    this.peer.on('error', (err) => {
+      this.onStatus('error', `Не удалось подключиться (${err.type || 'проверьте код'})`);
+    });
+  }
+
+  _bindConn(conn) {
+    conn.on('open', () => {
+      this.onStatus(
+        'connected',
+        `Соперник подключён! Вы играете за ${this.myColor === 'w' ? 'Белых' : 'Чёрных'}.`
+      );
+      this.onConnected(this.myColor);
+    });
+
+    conn.on('data', (data) => {
+      if (!data || typeof data !== 'object') return;
+      if (data.type === 'move') this.onMove(data.move);
+      if (data.type === 'reset') this.onReset();
+      if (data.type === 'resign') this.onResign(data.color);
+    });
+
+    conn.on('close', () => {
+      this.onStatus('error', 'Соперник отключился.');
+    });
+  }
+
+  sendMove(move) {
+    if (this.isConnected()) {
+      this.conn.send({ type: 'move', move });
+    }
+  }
+
+  sendReset() {
+    if (this.isConnected()) {
+      this.conn.send({ type: 'reset' });
+    }
+  }
+
+  sendResign(color) {
+    if (this.isConnected()) {
+      this.conn.send({ type: 'resign', color });
+    }
+  }
+}
