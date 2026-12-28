@@ -982,6 +982,34 @@ input[type="text"]:focus {
   gap: 6px;
 }
 
+/* Bottom Code Input Bar */
+.code-bar {
+  margin-top: 14px;
+  padding: 10px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.code-form {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.code-form input {
+  width: 190px;
+  max-width: 60%;
+  margin-right: 8px;
+}
+
+.code-msg {
+  margin-left: 10px;
+  font-size: 12.5px;
+  color: var(--c-brilliant);
+  font-weight: 600;
+}
+
 /* Tablet & iPad Mini 4 (768x1024 portrait & 1024x768 landscape) */
 @media (max-width: 1060px) {
   #app {

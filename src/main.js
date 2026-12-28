@@ -44,7 +44,58 @@ const state = {
   gameOver: false,
   pendingPromo: null, // { from, to }
   gameGen: 0,
+  omniPieces: [], // [{ square, color }] — special "2027" pieces that can move anywhere
 };
+
+function getOmniAt(sq) {
+  for (let i = 0; i < state.omniPieces.length; i++) {
+    if (state.omniPieces[i].square === sq) return state.omniPieces[i];
+  }
+  return null;
+}
+
+function removeOmniAt(sq) {
+  for (let i = state.omniPieces.length - 1; i >= 0; i--) {
+    if (state.omniPieces[i].square === sq) {
+      state.omniPieces.splice(i, 1);
+      return true;
+    }
+  }
+  return false;
+}
+
+function findSpawnSquare(color) {
+  const preferred =
+    color === 'w'
+      ? ['e3', 'd3', 'c3', 'f3', 'd4', 'e4', 'b3', 'g3', 'a3', 'h3', 'e2', 'd2', 'c4', 'f4']
+      : ['e6', 'd6', 'c6', 'f6', 'd5', 'e5', 'b6', 'g6', 'a6', 'h6', 'e7', 'd7', 'c5', 'f5'];
+  for (let i = 0; i < preferred.length; i++) {
+    const sq = preferred[i];
+    if (!state.chess.get(sq) && !getOmniAt(sq)) return sq;
+  }
+  for (let r = 0; r < 8; r++) {
+    for (let f = 0; f < 8; f++) {
+      const sq = FILES[f] + RANKS[r];
+      if (!state.chess.get(sq) && !getOmniAt(sq)) return sq;
+    }
+  }
+  return null;
+}
+
+function flipChessTurn(chess, moverColor) {
+  const parts = chess.fen().split(' ');
+  parts[1] = moverColor === 'w' ? 'b' : 'w';
+  parts[3] = '-';
+  parts[4] = String((parseInt(parts[4], 10) || 0) + 1);
+  if (moverColor === 'b') {
+    parts[5] = String((parseInt(parts[5], 10) || 1) + 1);
+  }
+  try {
+    chess.load(parts.join(' '));
+  } catch (e) {
+    // Fallback if FEN validation rejects an unusual check state
+  }
+}
 
 // Off-main-thread Web Worker so moves are NEVER blocked while analysis runs!
 let engineWorker = null;
@@ -128,7 +179,8 @@ function initBoardDOM() {
     sqEl.addEventListener('click', () => onSquareClick(sqEl.dataset.square));
     sqEl.addEventListener('dragstart', (e) => {
       const sqName = sqEl.dataset.square;
-      const piece = state.chess.get(sqName);
+      const omni = getOmniAt(sqName);
+      const piece = omni || state.chess.get(sqName);
       if (!piece || !canInteractWithColor(piece.color)) {
         e.preventDefault();
         return;
@@ -190,6 +242,16 @@ const online = new OnlineManager({
   onResign(color) {
     const winner = color === 'w' ? 'Чёрные' : 'Белые';
     showGameOver(ICONS.flag, 'Соперник сдался', `Победа: ${winner}`);
+  },
+  onOmniSpawn(square, color) {
+    if (!getOmniAt(square)) {
+      state.omniPieces.push({ square, color });
+      sound.playBrilliant();
+      renderBoard(false);
+    }
+  },
+  onOmniMove(from, to) {
+    applyOmniMove(from, to, { broadcast: false, triggerAI: false });
   },
 });
 
@@ -291,6 +353,8 @@ function renderBoard(boardChanged = true) {
     cell.sqEl.dataset.square = sqName;
 
     const piece = board[realR][realC];
+    const omni = getOmniAt(sqName);
+    const activePiece = omni || piece;
     const isCheckKing = Boolean(inCheck && piece && piece.type === 'k' && piece.color === turn);
 
     let cls = isLight ? 'square light' : 'square dark';
@@ -300,13 +364,17 @@ function renderBoard(boardChanged = true) {
     if (isCheckKing) cls += ' in-check';
     if (cell.sqEl.className !== cls) cell.sqEl.className = cls;
 
-    cell.sqEl.draggable = Boolean(piece && canInteractWithColor(piece.color));
+    cell.sqEl.draggable = Boolean(activePiece && canInteractWithColor(activePiece.color));
 
     cell.rankEl.textContent = c === 0 ? rank : '';
     cell.fileEl.textContent = r === 7 ? file : '';
 
     // Piece image (only update src when changed)
-    const pieceKey = piece ? piece.color + piece.type.toUpperCase() : '';
+    const pieceKey = omni
+      ? omni.color + 'X'
+      : piece
+        ? piece.color + piece.type.toUpperCase()
+        : '';
     if (pieceKey !== cell.lastPieceKey) {
       cell.lastPieceKey = pieceKey;
       if (pieceKey) {
@@ -320,7 +388,7 @@ function renderBoard(boardChanged = true) {
 
     // Legal move indicator (avoid allocating a Set on every render)
     if (legalTargets.length > 0 && legalTargets.indexOf(sqName) !== -1) {
-      cell.legalEl.className = piece ? 'legal-ring' : 'legal-dot';
+      cell.legalEl.className = activePiece ? 'legal-ring' : 'legal-dot';
     } else if (cell.legalEl.className !== 'hidden') {
       cell.legalEl.className = 'hidden';
     }
@@ -347,6 +415,25 @@ function renderBoard(boardChanged = true) {
 }
 
 function selectSquare(sqName, reRender = true) {
+  const omni = getOmniAt(sqName);
+  if (omni && canInteractWithColor(omni.color)) {
+    state.selectedSquare = sqName;
+    const targets = [];
+    for (let r = 0; r < 8; r++) {
+      for (let f = 0; f < 8; f++) {
+        const sq = FILES[f] + RANKS[r];
+        if (sq === sqName) continue;
+        const p = state.chess.get(sq);
+        const o = getOmniAt(sq);
+        if ((p && p.color === omni.color) || (o && o.color === omni.color)) continue;
+        targets.push(sq);
+      }
+    }
+    state.legalTargets = targets;
+    if (reRender) renderBoard(false);
+    return;
+  }
+
   const piece = state.chess.get(sqName);
   if (!piece || !canInteractWithColor(piece.color)) {
     state.selectedSquare = null;
@@ -354,7 +441,14 @@ function selectSquare(sqName, reRender = true) {
   } else {
     state.selectedSquare = sqName;
     const moves = state.chess.moves({ square: sqName, verbose: true });
-    state.legalTargets = [...new Set(moves.map((m) => m.to))];
+    const seen = [];
+    for (let i = 0; i < moves.length; i++) {
+      const dest = moves[i].to;
+      const o = getOmniAt(dest);
+      if (o && o.color === piece.color) continue;
+      if (seen.indexOf(dest) === -1) seen.push(dest);
+    }
+    state.legalTargets = seen;
   }
   if (reRender) renderBoard(false);
 }
@@ -374,6 +468,15 @@ function onSquareClick(sqName) {
 }
 
 function tryUserMove(from, to) {
+  const omni = getOmniAt(from);
+  if (omni && canInteractWithColor(omni.color)) {
+    const p = state.chess.get(to);
+    const o = getOmniAt(to);
+    if ((p && p.color === omni.color) || (o && o.color === omni.color)) return;
+    applyOmniMove(from, to, { broadcast: true, triggerAI: true });
+    return;
+  }
+
   const piece = state.chess.get(from);
   if (!piece || !canInteractWithColor(piece.color)) return;
 
@@ -413,6 +516,87 @@ function openPromotionModal(from, to, color) {
   promoModal.classList.remove('hidden');
 }
 
+function applyOmniMove(from, to, { broadcast = true, triggerAI = true } = {}) {
+  const omni = getOmniAt(from);
+  if (!omni) return;
+
+  const color = omni.color;
+  const targetPiece = state.chess.get(to);
+  const capturedOmni = removeOmniAt(to);
+  const capturedKing = Boolean(targetPiece && targetPiece.type === 'k');
+
+  if (targetPiece && !capturedKing) {
+    state.chess.remove(to);
+  }
+  omni.square = to;
+
+  state.selectedSquare = null;
+  state.legalTargets = [];
+  state.lastMove = { from, to };
+
+  if (broadcast && state.mode === 'online') {
+    online.sendOmniMove(from, to);
+  }
+
+  const san = targetPiece || capturedOmni ? `2027×${to}` : `2027→${to}`;
+  const moveIdx = state.moveLog.length;
+  const entry = {
+    san,
+    color,
+    from,
+    to,
+    type: 'brilliant',
+    symbol: '!!',
+    label: 'Фигура 2027',
+    evalWhite: color === 'w' ? 900 : -900,
+    analyzed: true,
+  };
+  state.moveLog.push(entry);
+  state.stats.brilliant = (state.stats.brilliant || 0) + 1;
+  state.lastBadge = {
+    square: to,
+    type: 'brilliant',
+    symbol: '!!',
+    label: 'Фигура 2027',
+  };
+
+  appendMoveHistory(entry, moveIdx);
+  updateStatsUI();
+
+  if (capturedKing) {
+    state.chess.remove(to);
+    sound.playGameOver();
+    renderBoard(true);
+    const winner = color === 'w' ? 'Победа белых!' : 'Победа чёрных!';
+    showGameOver(ICONS.trophy, 'Победа 2027!', winner);
+    return;
+  }
+
+  flipChessTurn(state.chess, color);
+  if (targetPiece || capturedOmni) sound.playCapture();
+  else sound.playMove();
+  sound.playBrilliant();
+
+  updateFeedbackBanner(
+    { san, color },
+    {
+      type: 'brilliant',
+      symbol: '!!',
+      label: 'Фигура 2027',
+      desc: 'Особая фигура переместилась в любую выбранную точку доски.',
+      evalWhite: entry.evalWhite,
+      accuracy: 100,
+    }
+  );
+  updateEvalBar(entry.evalWhite);
+  renderBoard(true);
+
+  if (checkGameOver()) return;
+  if (triggerAI && state.mode === 'ai' && state.chess.turn() !== state.playerColor) {
+    scheduleAIMove();
+  }
+}
+
 function applyMove(moveInput, { broadcast = true, triggerAI = true } = {}) {
   const fenBefore = state.chess.fen();
   let move;
@@ -422,6 +606,9 @@ function applyMove(moveInput, { broadcast = true, triggerAI = true } = {}) {
     return;
   }
   if (!move) return;
+
+  // If a normal piece captured an enemy 2027 piece on move.to, remove it
+  removeOmniAt(move.to);
 
   state.selectedSquare = null;
   state.legalTargets = [];
@@ -818,6 +1005,9 @@ function showGameOver(iconHtml, title, subtitle) {
 function resetGame(broadcast = true) {
   state.gameGen++;
   state.chess.reset();
+  state.omniPieces = [];
+  const codeMsg = $('secret-code-msg');
+  if (codeMsg) codeMsg.textContent = '';
   state.selectedSquare = null;
   state.legalTargets = [];
   state.lastMove = null;
@@ -989,6 +1179,40 @@ $('btn-join-room').addEventListener('click', () => {
   const code = match ? match[1] : val;
   online.joinRoom(code);
 });
+
+// Secret code bar (2027 -> spawns an Omni-Piece that moves anywhere!)
+const secretForm = $('secret-code-form');
+if (secretForm) {
+  secretForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const input = $('secret-code-input');
+    const msgEl = $('secret-code-msg');
+    const val = (input.value || '').trim();
+    input.value = '';
+
+    if (val === '2027') {
+      if (state.gameOver) return;
+      const color = state.mode === 'local' ? state.chess.turn() : state.playerColor;
+      const sq = findSpawnSquare(color);
+      if (!sq) {
+        msgEl.textContent = 'На доске нет свободных клеток';
+        return;
+      }
+      state.omniPieces.push({ square: sq, color });
+      if (state.mode === 'online') {
+        online.sendOmniSpawn(sq, color);
+      }
+      sound.playBrilliant();
+      renderBoard(false);
+      msgEl.textContent = `Фигура 2027 появилась на ${sq} — ходит куда угодно!`;
+    } else if (val) {
+      msgEl.textContent = 'Неверный код';
+      setTimeout(() => {
+        if (msgEl.textContent === 'Неверный код') msgEl.textContent = '';
+      }, 2000);
+    }
+  });
+}
 
 // Initialize icons, persistent board DOM, and start
 initStaticIcons();
