@@ -180,12 +180,12 @@ function orderMoves(moves) {
   });
 }
 
-function quiescence(chess, alpha, beta, maximizing, qDepth = 0) {
+function quiescence(chess, alpha, beta, maximizing, qDepth, deadline) {
   if (chess.isCheckmate()) {
     return maximizing ? -99999 + (qDepth + 2) * 100 : 99999 - (qDepth + 2) * 100;
   }
   const standPat = evaluateBoard(chess);
-  if (qDepth >= 4) return standPat;
+  if (qDepth >= 2 || (deadline && performance.now() > deadline)) return standPat;
 
   if (maximizing) {
     if (standPat >= beta) return beta;
@@ -198,13 +198,13 @@ function quiescence(chess, alpha, beta, maximizing, qDepth = 0) {
   const allMoves = chess.moves({ verbose: true });
   const tactical = orderMoves(
     allMoves.filter(
-      (m) => m.captured || m.promotion || (qDepth < 2 && (m.san.includes('+') || m.san.includes('#')))
+      (m) => m.captured || m.promotion || (qDepth === 0 && (m.san.includes('+') || m.san.includes('#')))
     )
   );
 
   for (const move of tactical) {
     chess.move(move);
-    const score = quiescence(chess, alpha, beta, !maximizing, qDepth + 1);
+    const score = quiescence(chess, alpha, beta, !maximizing, qDepth + 1, deadline);
     chess.undo();
 
     if (maximizing) {
@@ -218,13 +218,13 @@ function quiescence(chess, alpha, beta, maximizing, qDepth = 0) {
   return maximizing ? alpha : beta;
 }
 
-function alphabeta(chess, depth, alpha, beta, maximizing, ply = 0) {
+function alphabeta(chess, depth, alpha, beta, maximizing, ply, deadline) {
   if (chess.isCheckmate()) {
     return maximizing ? -99999 + ply * 100 : 99999 - ply * 100;
   }
   if (chess.isDraw() || chess.isStalemate()) return 0;
-  if (depth === 0) {
-    return quiescence(chess, alpha, beta, maximizing, 0);
+  if (depth === 0 || (deadline && performance.now() > deadline)) {
+    return quiescence(chess, alpha, beta, maximizing, 0, deadline);
   }
 
   const moves = orderMoves(chess.moves({ verbose: true }));
@@ -232,7 +232,7 @@ function alphabeta(chess, depth, alpha, beta, maximizing, ply = 0) {
     let maxEval = -Infinity;
     for (const move of moves) {
       chess.move(move);
-      const val = alphabeta(chess, depth - 1, alpha, beta, false, ply + 1);
+      const val = alphabeta(chess, depth - 1, alpha, beta, false, ply + 1, deadline);
       chess.undo();
       if (val > maxEval) maxEval = val;
       if (val > alpha) alpha = val;
@@ -243,7 +243,7 @@ function alphabeta(chess, depth, alpha, beta, maximizing, ply = 0) {
     let minEval = Infinity;
     for (const move of moves) {
       chess.move(move);
-      const val = alphabeta(chess, depth - 1, alpha, beta, true, ply + 1);
+      const val = alphabeta(chess, depth - 1, alpha, beta, true, ply + 1, deadline);
       chess.undo();
       if (val < minEval) minEval = val;
       if (val < beta) beta = val;
@@ -253,43 +253,85 @@ function alphabeta(chess, depth, alpha, beta, maximizing, ply = 0) {
   }
 }
 
-// Evaluate all legal moves from a FEN and return ranked list (from mover's perspective)
-export function analyzePosition(fen, depth = 2) {
+// Fast root analysis with alpha-beta pruning & time budget (tablet-friendly)
+export function analyzePosition(fen, depth = 2, maxTimeMs = 160, mustEvaluateMove = null) {
   const chess = new Chess(fen);
   const turn = chess.turn();
   const maximizing = turn === 'w';
   const moves = orderMoves(chess.moves({ verbose: true }));
+  const deadline = performance.now() + maxTimeMs;
 
   if (moves.length === 0) {
-    return { bestMove: null, bestEvalWhite: evaluateBoard(chess), ranked: [] };
+    return {
+      bestMove: null,
+      bestEvalWhite: evaluateBoard(chess),
+      bestEvalForMover: 0,
+      secondEvalForMover: null,
+      playedEntry: null,
+      ranked: [],
+    };
   }
 
-  const ranked = [];
+  // Evaluate the played move first (exact score) if requested
+  let playedEntry = null;
+  const sameMove = (a, b) =>
+    a && b && a.from === b.from && a.to === b.to && (a.promotion || '') === (b.promotion || '');
+
+  if (mustEvaluateMove) {
+    const match = moves.find((m) => sameMove(m, mustEvaluateMove));
+    if (match) {
+      chess.move(match);
+      const evalWhite = alphabeta(chess, Math.max(0, depth - 1), -Infinity, Infinity, !maximizing, 1, deadline + 60);
+      chess.undo();
+      playedEntry = {
+        move: match,
+        evalWhite,
+        evalForMover: maximizing ? evalWhite : -evalWhite,
+      };
+    }
+  }
+
+  // Track top-2 moves using alpha-beta window around secondBest so losing moves prune instantly
+  let best = playedEntry;
+  let secondBest = null;
+  const ranked = playedEntry ? [playedEntry] : [];
+
   for (const move of moves) {
+    if (playedEntry && sameMove(move, playedEntry.move)) continue;
+    if (performance.now() > deadline && best) break;
+
     chess.move(move);
-    const evalWhite = alphabeta(
-      chess,
-      Math.max(0, depth - 1),
-      -Infinity,
-      Infinity,
-      !maximizing,
-      1
-    );
+    // Prune anything clearly worse than secondBest (gives exact scores for top 2!)
+    let alpha = -Infinity;
+    let beta = Infinity;
+    const cutoff = secondBest ? secondBest.evalForMover - 25 : -Infinity;
+    if (cutoff > -Infinity) {
+      if (maximizing) alpha = cutoff;
+      else beta = -cutoff;
+    }
+
+    const evalWhite = alphabeta(chess, Math.max(0, depth - 1), alpha, beta, !maximizing, 1, deadline);
     chess.undo();
+
     const evalForMover = maximizing ? evalWhite : -evalWhite;
-    ranked.push({
-      move,
-      evalWhite,
-      evalForMover,
-    });
+    const item = { move, evalWhite, evalForMover };
+    ranked.push(item);
+
+    if (!best || evalForMover > best.evalForMover) {
+      secondBest = best;
+      best = item;
+    } else if (!secondBest || evalForMover > secondBest.evalForMover) {
+      secondBest = item;
+    }
   }
 
   ranked.sort((a, b) => b.evalForMover - a.evalForMover);
   return {
-    bestMove: ranked[0].move,
-    bestEvalWhite: ranked[0].evalWhite,
-    bestEvalForMover: ranked[0].evalForMover,
-    secondEvalForMover: ranked.length > 1 ? ranked[1].evalForMover : null,
+    bestMove: best ? best.move : ranked[0].move,
+    bestEvalWhite: best ? best.evalWhite : ranked[0].evalWhite,
+    bestEvalForMover: best ? best.evalForMover : ranked[0].evalForMover,
+    secondEvalForMover: secondBest ? secondBest.evalForMover : null,
+    playedEntry,
     ranked,
   };
 }
@@ -297,24 +339,22 @@ export function analyzePosition(fen, depth = 2) {
 // Pick AI move based on difficulty level (1 = beginner, 2 = medium, 3 = strong)
 export function getAIMove(fen, level = 2) {
   const depth = level === 1 ? 1 : level === 2 ? 2 : 3;
-  const analysis = analyzePosition(fen, depth);
+  const budget = level === 1 ? 80 : level === 2 ? 180 : 280;
+  const analysis = analyzePosition(fen, depth, budget);
   if (!analysis.ranked.length) return null;
 
   if (level === 1) {
-    // Beginner: sometimes plays suboptimal move from top 5
     const pool = analysis.ranked.slice(0, Math.min(5, analysis.ranked.length));
     const idx = Math.random() < 0.45 ? 0 : Math.floor(Math.random() * pool.length);
     return pool[idx].move;
   }
   if (level === 2) {
-    // Medium: mostly best or 2nd best
     const pool = analysis.ranked.slice(0, Math.min(2, analysis.ranked.length));
     if (pool.length > 1 && pool[0].evalForMover - pool[1].evalForMover < 80 && Math.random() < 0.35) {
       return pool[1].move;
     }
     return pool[0].move;
   }
-  // Strong: always best move
   return analysis.bestMove;
 }
 
@@ -417,18 +457,12 @@ function isSacrificeMove(fenBefore, moveObj, playedEvalForMover) {
  * @param {string[]} sanHistory - full SAN history including this move
  */
 export function classifyMove(fenBefore, playedMove, sanHistory) {
-  // 1. Opening book check
-  const analysis = analyzePosition(fenBefore, 2);
+  // Fast pruned analysis with 140ms budget (smooth on iPad Mini 4)
+  const analysis = analyzePosition(fenBefore, 2, 140, playedMove);
   const bestMove = analysis.bestMove;
   const bestEval = analysis.bestEvalForMover ?? 0;
   const secondEval = analysis.secondEvalForMover;
-
-  const entry = analysis.ranked.find(
-    (r) =>
-      r.move.from === playedMove.from &&
-      r.move.to === playedMove.to &&
-      (r.move.promotion || '') === (playedMove.promotion || '')
-  );
+  const entry = analysis.playedEntry;
 
   const playedEval = entry ? entry.evalForMover : bestEval;
   const evalAfterWhite = entry ? entry.evalWhite : analysis.bestEvalWhite;

@@ -56,7 +56,6 @@
           <!-- Chess Board Wrapper -->
           <div class="board-wrap" id="board-wrap">
             <div class="board" id="board"></div>
-            <svg class="arrow-overlay" id="arrow-overlay" viewBox="0 0 800 800" preserveAspectRatio="none"></svg>
             <!-- Promotion Modal -->
             <div class="promo-modal hidden" id="promo-modal">
               <div class="promo-card">
@@ -147,7 +146,6 @@
             </div>
           </div>
           <div class="feedback-extra hidden" id="feedback-extra">
-            <button id="btn-show-best" class="tiny-btn">Показать лучший ход</button>
             <span class="eval-delta" id="feedback-delta"></span>
           </div>
         </div>
@@ -171,17 +169,12 @@
         <div class="panel-card history-card">
           <div class="history-header">
             <span class="card-title">История ходов</span>
-            <label class="toggle-arrow">
-              <input type="checkbox" id="chk-best-arrow" checked />
-              <span>Стрелка лучшего хода</span>
-            </label>
           </div>
           <div class="moves-list" id="moves-list">
             <div class="empty-moves">Ходов пока нет</div>
           </div>
           <div class="history-controls">
             <button id="btn-undo" class="secondary-btn" title="Отменить ход">↩ Отменить</button>
-            <button id="btn-hint" class="secondary-btn" title="Подсказка">💡 Подсказка</button>
             <button id="btn-resign" class="danger-btn" title="Сдаться">🏳 Сдаться</button>
           </div>
         </div>

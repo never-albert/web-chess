@@ -5,7 +5,6 @@ import { sound } from './sound.js';
 import {
   classifyMove,
   getAIMove,
-  analyzePosition,
   formatEval,
   PIECE_VALUES,
 } from './engine.js';
@@ -25,7 +24,6 @@ const state = {
   legalTargets: [],
   lastMove: null, // { from, to }
   lastBadge: null, // { square, ...classification }
-  bestArrow: null, // { from, to, color }
   moveLog: [], // [{ san, color, from, to, classification }]
   stats: {
     brilliant: 0,
@@ -43,13 +41,11 @@ const state = {
   aiThinking: false,
   gameOver: false,
   pendingPromo: null, // { from, to }
-  showBestArrow: true,
 };
 
 // DOM refs
 const $ = (id) => document.getElementById(id);
 const boardEl = $('board');
-const arrowOverlay = $('arrow-overlay');
 const evalFillBlack = $('eval-fill-black');
 const evalLabelTop = $('eval-label-top');
 const evalLabelBottom = $('eval-label-bottom');
@@ -58,11 +54,93 @@ const promoChoices = $('promo-choices');
 const gameoverOverlay = $('gameover-overlay');
 const movesListEl = $('moves-list');
 
+// Persistent 64-square DOM pool (avoids recreating 64 nodes on every tap — fast on iPad Mini 4)
+const squareCells = [];
+
+function initBoardDOM() {
+  boardEl.innerHTML = '';
+  squareCells.length = 0;
+
+  for (let i = 0; i < 64; i++) {
+    const r = Math.floor(i / 8);
+    const c = i % 8;
+
+    const sqEl = document.createElement('div');
+    sqEl.className = 'square';
+    if (r === 0 && c === 0) sqEl.dataset.corner = 'tl';
+    if (r === 0 && c === 7) sqEl.dataset.corner = 'tr';
+    if (r === 7 && c === 0) sqEl.dataset.corner = 'bl';
+    if (r === 7 && c === 7) sqEl.dataset.corner = 'br';
+
+    const rankEl = document.createElement('span');
+    rankEl.className = 'coord-rank';
+    const fileEl = document.createElement('span');
+    fileEl.className = 'coord-file';
+
+    const imgEl = document.createElement('img');
+    imgEl.className = 'piece hidden';
+    imgEl.draggable = false;
+
+    const legalEl = document.createElement('div');
+    legalEl.className = 'hidden';
+
+    const badgeEl = document.createElement('div');
+    badgeEl.className = 'move-badge hidden';
+
+    sqEl.appendChild(rankEl);
+    sqEl.appendChild(fileEl);
+    sqEl.appendChild(imgEl);
+    sqEl.appendChild(legalEl);
+    sqEl.appendChild(badgeEl);
+
+    sqEl.addEventListener('click', () => onSquareClick(sqEl.dataset.square));
+    sqEl.addEventListener('dragstart', (e) => {
+      const sqName = sqEl.dataset.square;
+      const piece = state.chess.get(sqName);
+      if (!piece || !canInteractWithColor(piece.color)) {
+        e.preventDefault();
+        return;
+      }
+      selectSquare(sqName, false);
+      e.dataTransfer.setData('text/plain', sqName);
+      e.dataTransfer.effectAllowed = 'move';
+    });
+    sqEl.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      sqEl.classList.add('drag-over');
+    });
+    sqEl.addEventListener('dragleave', () => sqEl.classList.remove('drag-over'));
+    sqEl.addEventListener('drop', (e) => {
+      e.preventDefault();
+      sqEl.classList.remove('drag-over');
+      const fromSq = e.dataTransfer.getData('text/plain') || state.selectedSquare;
+      const toSq = sqEl.dataset.square;
+      if (fromSq && fromSq !== toSq) {
+        tryUserMove(fromSq, toSq);
+      }
+    });
+
+    boardEl.appendChild(sqEl);
+    squareCells.push({
+      sqEl,
+      rankEl,
+      fileEl,
+      imgEl,
+      legalEl,
+      badgeEl,
+      lastPieceKey: '',
+      lastBadgeKey: '',
+    });
+  }
+}
+
 // Online manager
 const online = new OnlineManager({
   onStatus(kind, text) {
     const dot = $('online-dot');
-    dot.className = 'status-dot ' + (kind === 'connected' ? 'connected' : kind === 'error' ? 'error' : 'waiting');
+    dot.className =
+      'status-dot ' +
+      (kind === 'connected' ? 'connected' : kind === 'error' ? 'error' : 'waiting');
     $('online-status').textContent = text;
   },
   onConnected(myColor) {
@@ -95,7 +173,10 @@ function updatePlayerLabels() {
     const botLabel = `Бот (${lvlNames[state.aiLevel]})`;
     const userLabel = `Вы (${state.playerColor === 'w' ? 'Белые' : 'Чёрные'})`;
 
-    if ((state.playerColor === 'w' && !state.flipped) || (state.playerColor === 'b' && state.flipped)) {
+    if (
+      (state.playerColor === 'w' && !state.flipped) ||
+      (state.playerColor === 'b' && state.flipped)
+    ) {
       topName.textContent = botLabel;
       topAvatar.textContent = '🤖';
       bottomName.textContent = userLabel;
@@ -114,7 +195,10 @@ function updatePlayerLabels() {
   } else {
     const mySide = state.playerColor === 'w' ? 'Белые' : 'Чёрные';
     const oppSide = state.playerColor === 'w' ? 'Чёрные' : 'Белые';
-    if ((state.playerColor === 'w' && !state.flipped) || (state.playerColor === 'b' && state.flipped)) {
+    if (
+      (state.playerColor === 'w' && !state.flipped) ||
+      (state.playerColor === 'b' && state.flipped)
+    ) {
       topName.textContent = `Соперник (${oppSide})`;
       topAvatar.textContent = '🌐';
       bottomName.textContent = `Вы (${mySide})`;
@@ -136,180 +220,78 @@ function canInteractWithColor(color) {
   return true; // local
 }
 
-function squareToCoords(sq) {
-  const fileIdx = FILES.indexOf(sq[0]);
-  const rankIdx = RANKS.indexOf(sq[1]);
-  const col = state.flipped ? 7 - fileIdx : fileIdx;
-  const row = state.flipped ? 7 - rankIdx : rankIdx;
-  return { row, col };
-}
-
-function renderArrows() {
-  arrowOverlay.innerHTML = '';
-  if (!state.bestArrow) return;
-
-  const { from, to, color = '#1baca6' } = state.bestArrow;
-  const a = squareToCoords(from);
-  const b = squareToCoords(to);
-  const x1 = a.col * 100 + 50;
-  const y1 = a.row * 100 + 50;
-  const x2 = b.col * 100 + 50;
-  const y2 = b.row * 100 + 50;
-
-  const dx = x2 - x1;
-  const dy = y2 - y1;
-  const len = Math.hypot(dx, dy);
-  if (len < 1) return;
-
-  const ux = dx / len;
-  const uy = dy / len;
-  const ex = x2 - ux * 26;
-  const ey = y2 - uy * 26;
-
-  const svgNS = 'http://www.w3.org/2000/svg';
-  const defs = document.createElementNS(svgNS, 'defs');
-  const marker = document.createElementNS(svgNS, 'marker');
-  marker.setAttribute('id', 'arrowhead');
-  marker.setAttribute('markerWidth', '4.2');
-  marker.setAttribute('markerHeight', '4.2');
-  marker.setAttribute('refX', '2.2');
-  marker.setAttribute('refY', '2.1');
-  marker.setAttribute('orient', 'auto');
-
-  const poly = document.createElementNS(svgNS, 'polygon');
-  poly.setAttribute('points', '0 0, 4.2 2.1, 0 4.2');
-  poly.setAttribute('fill', color);
-  marker.appendChild(poly);
-  defs.appendChild(marker);
-  arrowOverlay.appendChild(defs);
-
-  const line = document.createElementNS(svgNS, 'line');
-  line.setAttribute('x1', x1);
-  line.setAttribute('y1', y1);
-  line.setAttribute('x2', ex);
-  line.setAttribute('y2', ey);
-  line.setAttribute('stroke', color);
-  line.setAttribute('stroke-width', '15');
-  line.setAttribute('stroke-linecap', 'round');
-  line.setAttribute('stroke-opacity', '0.78');
-  line.setAttribute('marker-end', 'url(#arrowhead)');
-  arrowOverlay.appendChild(line);
-}
-
 function renderBoard() {
-  boardEl.innerHTML = '';
   const board = state.chess.board();
   const inCheck = state.chess.inCheck();
   const turn = state.chess.turn();
+  const legalSet = new Set(state.legalTargets);
 
   const ranks = state.flipped ? [...RANKS].reverse() : RANKS;
   const files = state.flipped ? [...FILES].reverse() : FILES;
 
-  for (let r = 0; r < 8; r++) {
-    for (let c = 0; c < 8; c++) {
-      const rank = ranks[r];
-      const file = files[c];
-      const sqName = file + rank;
-      const realR = RANKS.indexOf(rank);
-      const realC = FILES.indexOf(file);
-      const isLight = (realR + realC) % 2 === 0;
+  for (let i = 0; i < 64; i++) {
+    const r = Math.floor(i / 8);
+    const c = i % 8;
+    const rank = ranks[r];
+    const file = files[c];
+    const sqName = file + rank;
+    const realR = RANKS.indexOf(rank);
+    const realC = FILES.indexOf(file);
+    const isLight = (realR + realC) % 2 === 0;
+    const cell = squareCells[i];
 
-      const sqEl = document.createElement('div');
-      sqEl.className = `square ${isLight ? 'light' : 'dark'}`;
-      sqEl.dataset.square = sqName;
+    cell.sqEl.dataset.square = sqName;
 
-      if (r === 0 && c === 0) sqEl.dataset.corner = 'tl';
-      if (r === 0 && c === 7) sqEl.dataset.corner = 'tr';
-      if (r === 7 && c === 0) sqEl.dataset.corner = 'bl';
-      if (r === 7 && c === 7) sqEl.dataset.corner = 'br';
+    const piece = board[realR][realC];
+    const isCheckKing = Boolean(inCheck && piece && piece.type === 'k' && piece.color === turn);
 
-      if (state.lastMove?.from === sqName) sqEl.classList.add('last-from');
-      if (state.lastMove?.to === sqName) sqEl.classList.add('last-to');
-      if (state.selectedSquare === sqName) sqEl.classList.add('selected');
+    let cls = isLight ? 'square light' : 'square dark';
+    if (state.lastMove?.from === sqName) cls += ' last-from';
+    if (state.lastMove?.to === sqName) cls += ' last-to';
+    if (state.selectedSquare === sqName) cls += ' selected';
+    if (isCheckKing) cls += ' in-check';
+    if (cell.sqEl.className !== cls) cell.sqEl.className = cls;
 
-      const piece = board[realR][realC];
-      if (inCheck && piece && piece.type === 'k' && piece.color === turn) {
-        sqEl.classList.add('in-check');
+    cell.sqEl.draggable = Boolean(piece && canInteractWithColor(piece.color));
+
+    cell.rankEl.textContent = c === 0 ? rank : '';
+    cell.fileEl.textContent = r === 7 ? file : '';
+
+    // Piece image (only update src when changed)
+    const pieceKey = piece ? piece.color + piece.type.toUpperCase() : '';
+    if (pieceKey !== cell.lastPieceKey) {
+      cell.lastPieceKey = pieceKey;
+      if (pieceKey) {
+        cell.imgEl.src = PIECE_IMAGES[pieceKey];
+        cell.imgEl.alt = pieceKey;
+        cell.imgEl.className = 'piece';
+      } else {
+        cell.imgEl.className = 'piece hidden';
       }
+    }
 
-      // Rank & file coordinates
-      if (c === 0) {
-        const rk = document.createElement('span');
-        rk.className = 'coord-rank';
-        rk.textContent = rank;
-        sqEl.appendChild(rk);
+    // Legal move indicator
+    if (legalSet.has(sqName)) {
+      cell.legalEl.className = piece ? 'legal-ring' : 'legal-dot';
+    } else if (cell.legalEl.className !== 'hidden') {
+      cell.legalEl.className = 'hidden';
+    }
+
+    // Top-right Move Classification Badge on destination square (shown ONLY after move is made!)
+    if (state.lastBadge && state.lastBadge.square === sqName) {
+      const badgeKey = `${state.moveLog.length}-${state.lastBadge.type}-${sqName}`;
+      if (cell.lastBadgeKey !== badgeKey) {
+        cell.lastBadgeKey = badgeKey;
+        cell.badgeEl.className = `move-badge ${state.lastBadge.type}`;
+        cell.badgeEl.textContent = state.lastBadge.symbol;
+        cell.badgeEl.title = `${state.lastBadge.label} (${state.lastBadge.symbol})`;
       }
-      if (r === 7) {
-        const fl = document.createElement('span');
-        fl.className = 'coord-file';
-        fl.textContent = file;
-        sqEl.appendChild(fl);
-      }
-
-      // Piece rendering
-      if (piece) {
-        const key = piece.color + piece.type.toUpperCase();
-        const img = document.createElement('img');
-        img.src = PIECE_IMAGES[key];
-        img.alt = key;
-        img.className = 'piece';
-        img.draggable = canInteractWithColor(piece.color);
-
-        img.addEventListener('dragstart', (e) => {
-          if (!canInteractWithColor(piece.color)) {
-            e.preventDefault();
-            return;
-          }
-          selectSquare(sqName, false);
-          e.dataTransfer.setData('text/plain', sqName);
-          e.dataTransfer.effectAllowed = 'move';
-        });
-
-        sqEl.appendChild(img);
-      }
-
-      // Legal move indicator
-      if (state.legalTargets.includes(sqName)) {
-        const dot = document.createElement('div');
-        dot.className = piece ? 'legal-ring' : 'legal-dot';
-        sqEl.appendChild(dot);
-      }
-
-      // Top-right Move Classification Badge on destination square!
-      if (state.lastBadge && state.lastBadge.square === sqName) {
-        const badge = document.createElement('div');
-        badge.className = `move-badge ${state.lastBadge.type}`;
-        badge.textContent = state.lastBadge.symbol;
-        const bestHint =
-          state.lastBadge.bestMove &&
-          ['inaccuracy', 'mistake', 'blunder'].includes(state.lastBadge.type)
-            ? ` | Лучший ход: ${state.lastBadge.bestMove.san}`
-            : '';
-        badge.title = `${state.lastBadge.label} (${state.lastBadge.symbol})${bestHint}`;
-        sqEl.appendChild(badge);
-      }
-
-      // Click & Drop events
-      sqEl.addEventListener('click', () => onSquareClick(sqName));
-      sqEl.addEventListener('dragover', (e) => {
-        e.preventDefault();
-        sqEl.classList.add('drag-over');
-      });
-      sqEl.addEventListener('dragleave', () => sqEl.classList.remove('drag-over'));
-      sqEl.addEventListener('drop', (e) => {
-        e.preventDefault();
-        sqEl.classList.remove('drag-over');
-        const fromSq = e.dataTransfer.getData('text/plain') || state.selectedSquare;
-        if (fromSq && fromSq !== sqName) {
-          tryUserMove(fromSq, sqName);
-        }
-      });
-
-      boardEl.appendChild(sqEl);
+    } else if (cell.lastBadgeKey !== '') {
+      cell.lastBadgeKey = '';
+      cell.badgeEl.className = 'move-badge hidden';
     }
   }
 
-  renderArrows();
   updateTurnIndicators();
   updateCapturedPieces();
 }
@@ -345,7 +327,6 @@ function tryUserMove(from, to) {
   const piece = state.chess.get(from);
   if (!piece || !canInteractWithColor(piece.color)) return;
 
-  // Check if promotion is needed
   const legal = state.chess.moves({ square: from, verbose: true }).filter((m) => m.to === to);
   if (legal.length === 0) {
     state.selectedSquare = null;
@@ -395,9 +376,7 @@ function applyMove(moveInput, { broadcast = true, triggerAI = true } = {}) {
   state.selectedSquare = null;
   state.legalTargets = [];
   state.lastMove = { from: move.from, to: move.to };
-  state.bestArrow = null;
 
-  // Immediate sound feedback
   if (state.chess.isCheckmate() || state.chess.isDraw()) {
     sound.playGameOver();
   } else if (state.chess.inCheck()) {
@@ -410,16 +389,15 @@ function applyMove(moveInput, { broadcast = true, triggerAI = true } = {}) {
     sound.playMove();
   }
 
-  // Broadcast to online opponent immediately
   if (broadcast && state.mode === 'online') {
     online.sendMove({ from: move.from, to: move.to, promotion: move.promotion });
   }
 
-  // Render immediately so piece movement feels instant
+  // Render immediately so piece movement feels instant on slow tablets
   state.lastBadge = null;
   renderBoard();
 
-  // Run move quality analysis asynchronously on next frame so UI never stutters
+  // Classify the move right after rendering
   const sanHistory = state.chess.history();
   setTimeout(() => {
     const result = classifyMove(fenBefore, move, sanHistory);
@@ -441,23 +419,8 @@ function applyMove(moveInput, { broadcast = true, triggerAI = true } = {}) {
       classification: result,
     });
 
-    // Special sound for brilliant or blunder
     if (result.type === 'brilliant') sound.playBrilliant();
     else if (result.type === 'blunder') sound.playBlunder();
-
-    // Auto-show best move arrow on mistake or blunder if enabled
-    if (
-      state.showBestArrow &&
-      ['mistake', 'blunder'].includes(result.type) &&
-      result.bestMove &&
-      (result.bestMove.from !== move.from || result.bestMove.to !== move.to)
-    ) {
-      state.bestArrow = {
-        from: result.bestMove.from,
-        to: result.bestMove.to,
-        color: '#96bc4b',
-      };
-    }
 
     updateEvalBar(result.evalWhite);
     updateFeedbackBanner(move, result);
@@ -465,14 +428,12 @@ function applyMove(moveInput, { broadcast = true, triggerAI = true } = {}) {
     renderMoveHistory();
     renderBoard();
 
-    // Check game end
     if (checkGameOver()) return;
 
-    // Trigger AI move if needed
     if (triggerAI && state.mode === 'ai' && state.chess.turn() !== state.playerColor) {
       scheduleAIMove();
     }
-  }, 20);
+  }, 25);
 }
 
 function scheduleAIMove() {
@@ -490,11 +451,10 @@ function scheduleAIMove() {
         { broadcast: false, triggerAI: false }
       );
     }
-  }, 280);
+  }, 240);
 }
 
 function updateEvalBar(evalWhite) {
-  // Convert centipawns to White win percentage (sigmoid)
   let whitePct = 50;
   if (Math.abs(evalWhite) > 90000) {
     whitePct = evalWhite > 0 ? 97 : 3;
@@ -523,7 +483,6 @@ function updateFeedbackBanner(move, result) {
   const desc = $('feedback-desc');
   const extra = $('feedback-extra');
   const delta = $('feedback-delta');
-  const btnBest = $('btn-show-best');
 
   card.className = `panel-card eval-feedback ${result.type}`;
   badge.className = `feedback-badge ${result.type}`;
@@ -531,36 +490,10 @@ function updateFeedbackBanner(move, result) {
 
   const side = move.color === 'w' ? 'Белые' : 'Чёрные';
   title.textContent = `${result.label}: ${move.san} (${side})`;
+  desc.textContent = result.desc;
 
-  let detail = result.desc;
-  if (
-    result.bestMove &&
-    ['inaccuracy', 'mistake', 'blunder'].includes(result.type) &&
-    result.bestMove.san !== move.san
-  ) {
-    detail += ` Лучший ход был ${result.bestMove.san}.`;
-  }
-  desc.textContent = detail;
-
-  if (result.bestMove && result.bestMove.san !== move.san) {
-    extra.classList.remove('hidden');
-    delta.textContent = `Оценка: ${formatEval(result.evalWhite)}`;
-    btnBest.onclick = () => {
-      state.bestArrow = {
-        from: result.bestMove.from,
-        to: result.bestMove.to,
-        color: '#96bc4b',
-      };
-      renderArrows();
-    };
-  } else {
-    extra.classList.remove('hidden');
-    delta.textContent = `Оценка: ${formatEval(result.evalWhite)} • Точность хода ${result.accuracy}%`;
-    btnBest.onclick = () => {
-      state.bestArrow = { from: move.from, to: move.to, color: result.color };
-      renderArrows();
-    };
-  }
+  extra.classList.remove('hidden');
+  delta.textContent = `Оценка: ${formatEval(result.evalWhite)} • Точность хода: ${result.accuracy}%`;
 }
 
 function updateStatsUI() {
@@ -582,7 +515,7 @@ function renderMoveHistory() {
     movesListEl.innerHTML = '<div class="empty-moves">Ходов пока нет</div>';
     return;
   }
-  movesListEl.innerHTML = '';
+  const frag = document.createDocumentFragment();
   for (let i = 0; i < state.moveLog.length; i += 2) {
     const row = document.createElement('div');
     row.className = 'move-row';
@@ -611,16 +544,24 @@ function renderMoveHistory() {
       }
       row.appendChild(cell);
     }
-    movesListEl.appendChild(row);
+    frag.appendChild(row);
   }
+  movesListEl.innerHTML = '';
+  movesListEl.appendChild(frag);
   movesListEl.scrollTop = movesListEl.scrollHeight;
 }
 
 function updateTurnIndicators() {
   const turn = state.chess.turn();
   const topIsWhite = state.flipped;
-  $('top-turn').classList.toggle('active', !state.gameOver && ((topIsWhite && turn === 'w') || (!topIsWhite && turn === 'b')));
-  $('bottom-turn').classList.toggle('active', !state.gameOver && ((topIsWhite && turn === 'b') || (!topIsWhite && turn === 'w')));
+  $('top-turn').classList.toggle(
+    'active',
+    !state.gameOver && ((topIsWhite && turn === 'w') || (!topIsWhite && turn === 'b'))
+  );
+  $('bottom-turn').classList.toggle(
+    'active',
+    !state.gameOver && ((topIsWhite && turn === 'b') || (!topIsWhite && turn === 'w'))
+  );
 }
 
 function updateCapturedPieces() {
@@ -636,8 +577,8 @@ function updateCapturedPieces() {
     }
   }
 
-  const capturedByWhite = []; // black pieces missing
-  const capturedByBlack = []; // white pieces missing
+  const capturedByWhite = [];
+  const capturedByBlack = [];
   let matWhite = 0;
   let matBlack = 0;
 
@@ -651,8 +592,10 @@ function updateCapturedPieces() {
   }
 
   const diff = Math.round(matWhite - matBlack);
-  const whiteHtml = capturedByWhite.join('') + (diff > 0 ? `<span class="mat-diff">+${diff}</span>` : '');
-  const blackHtml = capturedByBlack.join('') + (diff < 0 ? `<span class="mat-diff">+${-diff}</span>` : '');
+  const whiteHtml =
+    capturedByWhite.join('') + (diff > 0 ? `<span class="mat-diff">+${diff}</span>` : '');
+  const blackHtml =
+    capturedByBlack.join('') + (diff < 0 ? `<span class="mat-diff">+${-diff}</span>` : '');
 
   const topIsWhite = state.flipped;
   $('top-captured').innerHTML = topIsWhite ? whiteHtml : blackHtml;
@@ -709,7 +652,6 @@ function resetGame(broadcast = true) {
   state.legalTargets = [];
   state.lastMove = null;
   state.lastBadge = null;
-  state.bestArrow = null;
   state.moveLog = [];
   state.accWhite = [];
   state.accBlack = [];
@@ -792,14 +734,6 @@ $('btn-sound').addEventListener('click', (e) => {
   e.target.textContent = sound.enabled ? '🔊' : '🔇';
 });
 
-$('chk-best-arrow').addEventListener('change', (e) => {
-  state.showBestArrow = e.target.checked;
-  if (!state.showBestArrow) {
-    state.bestArrow = null;
-    renderArrows();
-  }
-});
-
 $('btn-undo').addEventListener('click', () => {
   if (state.mode === 'online' || state.aiThinking || state.moveLog.length === 0) return;
   const steps = state.mode === 'ai' && state.moveLog.length >= 2 ? 2 : 1;
@@ -821,25 +755,11 @@ $('btn-undo').addEventListener('click', () => {
   const prev = state.moveLog[state.moveLog.length - 1];
   state.lastMove = prev ? { from: prev.from, to: prev.to } : null;
   state.lastBadge = prev ? { square: prev.to, ...prev.classification } : null;
-  state.bestArrow = null;
   state.evalWhite = prev ? prev.classification.evalWhite : 0;
   updateEvalBar(state.evalWhite);
   updateStatsUI();
   renderMoveHistory();
   renderBoard();
-});
-
-$('btn-hint').addEventListener('click', () => {
-  if (state.gameOver || state.aiThinking) return;
-  const analysis = analyzePosition(state.chess.fen(), 2);
-  if (analysis.bestMove) {
-    state.bestArrow = {
-      from: analysis.bestMove.from,
-      to: analysis.bestMove.to,
-      color: '#1baca6',
-    };
-    renderArrows();
-  }
 });
 
 $('btn-resign').addEventListener('click', () => {
@@ -872,13 +792,13 @@ $('btn-copy-link').addEventListener('click', async () => {
 
 $('btn-join-room').addEventListener('click', () => {
   const val = $('join-room-input').value.trim();
-  // Allow pasting full URL or just code
   const match = val.match(/[?&]room=([A-Za-z0-9]+)/i);
   const code = match ? match[1] : val;
   online.joinRoom(code);
 });
 
-// Auto-join if ?room=CODE is in URL
+// Initialize persistent board DOM and start
+initBoardDOM();
 const urlParams = new URLSearchParams(window.location.search);
 const roomParam = urlParams.get('room');
 if (roomParam) {
