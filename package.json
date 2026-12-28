@@ -9,7 +9,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "chess.js": "^1.4.0",
+    "chess.js": "^1.0.0-beta.8",
     "peerjs": "^1.5.5"
   },
   "devDependencies": {
