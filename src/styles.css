@@ -32,7 +32,7 @@
 }
 
 body {
-  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  font-family: 'Manrope', system-ui, -apple-system, sans-serif;
   background: radial-gradient(circle at 20% 0%, #23211d 0%, var(--bg) 60%);
   color: var(--text);
   min-height: 100vh;
