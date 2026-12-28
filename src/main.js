@@ -220,11 +220,11 @@ function canInteractWithColor(color) {
   return true; // local
 }
 
-function renderBoard() {
+function renderBoard(boardChanged = true) {
   const board = state.chess.board();
   const inCheck = state.chess.inCheck();
   const turn = state.chess.turn();
-  const legalSet = new Set(state.legalTargets);
+  const legalTargets = state.legalTargets;
 
   const ranks = state.flipped ? [...RANKS].reverse() : RANKS;
   const files = state.flipped ? [...FILES].reverse() : FILES;
@@ -270,8 +270,8 @@ function renderBoard() {
       }
     }
 
-    // Legal move indicator
-    if (legalSet.has(sqName)) {
+    // Legal move indicator (avoid allocating a Set on every render)
+    if (legalTargets.length > 0 && legalTargets.indexOf(sqName) !== -1) {
       cell.legalEl.className = piece ? 'legal-ring' : 'legal-dot';
     } else if (cell.legalEl.className !== 'hidden') {
       cell.legalEl.className = 'hidden';
@@ -292,8 +292,10 @@ function renderBoard() {
     }
   }
 
-  updateTurnIndicators();
-  updateCapturedPieces();
+  if (boardChanged) {
+    updateTurnIndicators();
+    updateCapturedPieces();
+  }
 }
 
 function selectSquare(sqName, reRender = true) {
@@ -306,7 +308,7 @@ function selectSquare(sqName, reRender = true) {
     const moves = state.chess.moves({ square: sqName, verbose: true });
     state.legalTargets = [...new Set(moves.map((m) => m.to))];
   }
-  if (reRender) renderBoard();
+  if (reRender) renderBoard(false);
 }
 
 function onSquareClick(sqName) {
@@ -317,7 +319,7 @@ function onSquareClick(sqName) {
   if (state.selectedSquare === sqName) {
     state.selectedSquare = null;
     state.legalTargets = [];
-    renderBoard();
+    renderBoard(false);
     return;
   }
   selectSquare(sqName, true);
