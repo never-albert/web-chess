@@ -8,6 +8,7 @@ import {
   formatEval,
   PIECE_VALUES,
 } from './engine.js';
+import EngineWorker from './engine.worker.js?worker';
 import { OnlineManager } from './online.js';
 
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
@@ -41,7 +42,37 @@ const state = {
   aiThinking: false,
   gameOver: false,
   pendingPromo: null, // { from, to }
+  gameGen: 0,
 };
+
+// Off-main-thread Web Worker so moves are NEVER blocked while analysis runs!
+let engineWorker = null;
+let workerJobId = 0;
+
+function initEngineWorker() {
+  if (typeof Worker === 'undefined') return;
+  try {
+    engineWorker = new EngineWorker();
+    engineWorker.onmessage = function (e) {
+      const msg = e.data;
+      if (!msg || msg.gen !== state.gameGen) return;
+      if (msg.cmd === 'classified') {
+        handleMoveClassified(msg.moveIdx, msg.move, msg.result);
+      } else if (msg.cmd === 'aiMove') {
+        state.aiThinking = false;
+        if (!state.gameOver && state.mode === 'ai' && msg.move) {
+          applyMove(msg.move, { broadcast: false, triggerAI: false });
+        }
+      }
+    };
+    engineWorker.onerror = function () {
+      engineWorker = null;
+    };
+  } catch (err) {
+    engineWorker = null;
+  }
+}
+initEngineWorker();
 
 // DOM refs
 const $ = (id) => document.getElementById(id);
@@ -370,7 +401,7 @@ function applyMove(moveInput, { broadcast = true, triggerAI = true } = {}) {
   let move;
   try {
     move = state.chess.move(moveInput);
-  } catch {
+  } catch (err) {
     return;
   }
   if (!move) return;
@@ -395,68 +426,134 @@ function applyMove(moveInput, { broadcast = true, triggerAI = true } = {}) {
     online.sendMove({ from: move.from, to: move.to, promotion: move.promotion });
   }
 
-  // Render immediately so piece movement feels instant on slow tablets
+  // Record move immediately in log & UI so the next move is NEVER blocked!
+  const moveIdx = state.moveLog.length;
+  const entry = {
+    san: move.san,
+    color: move.color,
+    from: move.from,
+    to: move.to,
+    type: null,
+    symbol: '·',
+    label: 'Анализ...',
+    evalWhite: state.evalWhite,
+    analyzed: false,
+  };
+  state.moveLog.push(entry);
   state.lastBadge = null;
-  renderBoard();
 
-  // Classify the move right after rendering
+  appendMoveHistory(entry, moveIdx);
+  renderBoard(true);
+
+  const isOver = checkGameOver();
+
+  // Kick off move analysis in Web Worker (non-blocking!)
   const sanHistory = state.chess.history();
-  setTimeout(() => {
-    const result = classifyMove(fenBefore, move, sanHistory);
+  const gen = state.gameGen;
+  const plainMove = {
+    from: move.from,
+    to: move.to,
+    san: move.san,
+    color: move.color,
+    piece: move.piece,
+    captured: move.captured,
+    promotion: move.promotion,
+  };
+
+  if (engineWorker) {
+    engineWorker.postMessage({
+      cmd: 'classify',
+      id: ++workerJobId,
+      gen,
+      moveIdx,
+      fenBefore,
+      move: plainMove,
+      sanHistory,
+    });
+  } else {
+    setTimeout(() => {
+      if (gen !== state.gameGen) return;
+      const result = classifyMove(fenBefore, plainMove, sanHistory);
+      handleMoveClassified(moveIdx, plainMove, result);
+    }, 0);
+  }
+
+  // Trigger AI move immediately in parallel (queued right behind classification in worker)
+  if (!isOver && triggerAI && state.mode === 'ai' && state.chess.turn() !== state.playerColor) {
+    scheduleAIMove();
+  }
+}
+
+function handleMoveClassified(moveIdx, move, result) {
+  const entry = state.moveLog[moveIdx];
+  if (!entry || entry.analyzed) return;
+
+  entry.type = result.type;
+  entry.symbol = result.symbol;
+  entry.label = result.label;
+  entry.evalWhite = result.evalWhite;
+  entry.analyzed = true;
+
+  state.stats[result.type] = (state.stats[result.type] || 0) + 1;
+  if (move.color === 'w') state.accWhite.push(result.accuracy);
+  else state.accBlack.push(result.accuracy);
+
+  // Patch this move's badge in the history list in-place
+  updateMoveHistoryBadge(moveIdx, entry);
+  updateStatsUI();
+
+  // Only update board badge, eval bar & banner if this is still the latest move
+  if (moveIdx === state.moveLog.length - 1) {
     state.lastBadge = {
       square: move.to,
       ...result,
     };
     state.evalWhite = result.evalWhite;
-    state.stats[result.type] = (state.stats[result.type] || 0) + 1;
-
-    if (move.color === 'w') state.accWhite.push(result.accuracy);
-    else state.accBlack.push(result.accuracy);
-
-    state.moveLog.push({
-      san: move.san,
-      color: move.color,
-      from: move.from,
-      to: move.to,
-      type: result.type,
-      symbol: result.symbol,
-      label: result.label,
-      evalWhite: result.evalWhite,
-    });
-
     if (result.type === 'brilliant') sound.playBrilliant();
     else if (result.type === 'blunder') sound.playBlunder();
 
     updateEvalBar(result.evalWhite);
     updateFeedbackBanner(move, result);
-    updateStatsUI();
-    appendMoveHistory(state.moveLog[state.moveLog.length - 1], state.moveLog.length - 1);
-    renderBoard();
-
-    if (checkGameOver()) return;
-
-    if (triggerAI && state.mode === 'ai' && state.chess.turn() !== state.playerColor) {
-      scheduleAIMove();
-    }
-  }, 25);
+    renderBoard(false);
+  }
 }
 
 function scheduleAIMove() {
   state.aiThinking = true;
-  setTimeout(() => {
-    if (state.gameOver || state.mode !== 'ai') {
+  const fen = state.chess.fen();
+  const level = state.aiLevel;
+  const gen = state.gameGen;
+
+  if (engineWorker) {
+    setTimeout(() => {
+      if (gen !== state.gameGen || state.gameOver || state.mode !== 'ai') {
+        state.aiThinking = false;
+        return;
+      }
+      engineWorker.postMessage({
+        cmd: 'ai',
+        id: ++workerJobId,
+        gen,
+        fen,
+        level,
+      });
+    }, 180);
+  } else {
+    setTimeout(() => {
+      if (gen !== state.gameGen || state.gameOver || state.mode !== 'ai') {
+        state.aiThinking = false;
+        return;
+      }
+      const aiMove = getAIMove(fen, level);
       state.aiThinking = false;
-      return;
-    }
-    const aiMove = getAIMove(state.chess.fen(), state.aiLevel);
-    state.aiThinking = false;
-    if (aiMove) {
-      applyMove(
-        { from: aiMove.from, to: aiMove.to, promotion: aiMove.promotion },
-        { broadcast: false, triggerAI: false }
-      );
-    }
-  }, 240);
+      if (aiMove) {
+        applyMove(
+          { from: aiMove.from, to: aiMove.to, promotion: aiMove.promotion },
+          { broadcast: false, triggerAI: false }
+        );
+      }
+    }, 200);
+  }
 }
 
 function updateEvalBar(evalWhite) {
@@ -520,9 +617,9 @@ function createMoveCell(entry, isLatest) {
   cell.className = isLatest ? 'move-cell latest' : 'move-cell';
   if (entry) {
     const mini = document.createElement('span');
-    mini.className = `mini-badge ${entry.type}`;
-    mini.textContent = entry.symbol;
-    mini.title = entry.label;
+    mini.className = entry.type ? `mini-badge ${entry.type}` : 'mini-badge';
+    mini.textContent = entry.symbol || '·';
+    mini.title = entry.label || '';
 
     const san = document.createElement('span');
     san.textContent = entry.san;
@@ -531,6 +628,19 @@ function createMoveCell(entry, isLatest) {
     cell.appendChild(san);
   }
   return cell;
+}
+
+function updateMoveHistoryBadge(moveIdx, entry) {
+  const rowIdx = Math.floor(moveIdx / 2);
+  const colIdx = (moveIdx % 2) + 1; // 1 = white, 2 = black
+  const row = movesListEl.children[rowIdx];
+  if (!row || !row.children[colIdx]) return;
+  const badge = row.children[colIdx].querySelector('.mini-badge');
+  if (badge) {
+    badge.className = entry.type ? `mini-badge ${entry.type}` : 'mini-badge';
+    badge.textContent = entry.symbol;
+    badge.title = entry.label;
+  }
 }
 
 // Incremental DOM append (avoids rebuilding the entire history list on every move)
@@ -683,6 +793,7 @@ function showGameOver(icon, title, subtitle) {
 }
 
 function resetGame(broadcast = true) {
+  state.gameGen++;
   state.chess.reset();
   state.selectedSquare = null;
   state.legalTargets = [];
@@ -794,12 +905,13 @@ $('btn-sound').addEventListener('click', (e) => {
 
 $('btn-undo').addEventListener('click', () => {
   if (state.mode === 'online' || state.aiThinking || state.moveLog.length === 0) return;
+  state.gameGen++;
   const steps = state.mode === 'ai' && state.moveLog.length >= 2 ? 2 : 1;
   for (let i = 0; i < steps; i++) {
     const undone = state.chess.undo();
     if (!undone) break;
     const popped = state.moveLog.pop();
-    if (popped) {
+    if (popped && popped.analyzed) {
       state.stats[popped.type] = Math.max(0, (state.stats[popped.type] || 1) - 1);
       if (popped.color === 'w') state.accWhite.pop();
       else state.accBlack.pop();
@@ -809,7 +921,10 @@ $('btn-undo').addEventListener('click', () => {
   gameoverOverlay.classList.add('hidden');
   const prev = state.moveLog[state.moveLog.length - 1];
   state.lastMove = prev ? { from: prev.from, to: prev.to } : null;
-  state.lastBadge = prev ? { square: prev.to, type: prev.type, symbol: prev.symbol, label: prev.label } : null;
+  state.lastBadge =
+    prev && prev.analyzed
+      ? { square: prev.to, type: prev.type, symbol: prev.symbol, label: prev.label }
+      : null;
   state.evalWhite = prev ? prev.evalWhite : 0;
   updateEvalBar(state.evalWhite);
   updateStatsUI();
