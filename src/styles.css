@@ -104,12 +104,15 @@ body {
   background: transparent;
   color: var(--muted);
   font-family: inherit;
-  font-size: 13px;
+  font-size: 13.5px;
   font-weight: 600;
-  padding: 7px 12px;
+  min-height: 38px;
+  padding: 8px 14px;
   border-radius: 7px;
   cursor: pointer;
-  transition: all 0.16s ease;
+  touch-action: manipulation;
+  -webkit-appearance: none;
+  transition: background 0.15s ease, color 0.15s ease;
 }
 
 .mode-btn:hover {
@@ -338,16 +341,22 @@ button:active {
   color: #1f1e1b;
 }
 
-/* Chess Board */
+/* Chess Board (padding-top fallback for Safari 13-14 without aspect-ratio) */
 .board-wrap {
   position: relative;
   width: 100%;
-  aspect-ratio: 1 / 1;
+  height: 0;
+  padding-top: 100%;
   border-radius: 10px;
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
 }
 
 .board {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   display: grid;
   grid-template-columns: repeat(8, 1fr);
   grid-template-rows: repeat(8, 1fr);
@@ -384,7 +393,10 @@ button:active {
 .square.selected::before {
   content: '';
   position: absolute;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   pointer-events: none;
   z-index: 1;
 }
@@ -452,7 +464,10 @@ button:active {
 
 .legal-ring {
   position: absolute;
-  inset: 5%;
+  top: 5%;
+  right: 5%;
+  bottom: 5%;
+  left: 5%;
   border-radius: 50%;
   border: 6px solid rgba(0, 0, 0, 0.22);
   pointer-events: none;
@@ -521,7 +536,10 @@ button:active {
 .promo-modal,
 .gameover-overlay {
   position: absolute;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   background: rgba(15, 14, 12, 0.84);
   display: grid;
   place-items: center;

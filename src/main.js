@@ -691,21 +691,43 @@ function resetGame(broadcast = true) {
 }
 
 // === Event Listeners ===
-document.querySelectorAll('.mode-btn').forEach((btn) => {
-  btn.addEventListener('click', () => {
-    document.querySelectorAll('.mode-btn').forEach((b) => b.classList.remove('active'));
-    btn.classList.add('active');
-    state.mode = btn.dataset.mode;
-
-    $('ai-settings').classList.toggle('hidden', state.mode !== 'ai');
-    $('online-settings').classList.toggle('hidden', state.mode !== 'online');
-
-    if (state.mode !== 'online') {
-      online.destroy();
-    }
-    resetGame(false);
+function switchMode(newMode) {
+  if (!newMode) return;
+  document.querySelectorAll('.mode-btn').forEach((b) => {
+    b.classList.toggle('active', b.dataset.mode === newMode);
   });
-});
+  state.mode = newMode;
+
+  $('ai-settings').classList.toggle('hidden', state.mode !== 'ai');
+  $('online-settings').classList.toggle('hidden', state.mode !== 'online');
+
+  if (state.mode !== 'online') {
+    online.destroy();
+  }
+  resetGame(false);
+}
+
+let lastModeTouchAt = 0;
+const modeTabsEl = $('mode-tabs');
+if (modeTabsEl) {
+  modeTabsEl.addEventListener(
+    'touchend',
+    (e) => {
+      const btn = e.target && e.target.closest ? e.target.closest('.mode-btn') : null;
+      if (!btn) return;
+      e.preventDefault();
+      lastModeTouchAt = Date.now();
+      switchMode(btn.dataset.mode);
+    },
+    { passive: false }
+  );
+  modeTabsEl.addEventListener('click', (e) => {
+    if (Date.now() - lastModeTouchAt < 450) return;
+    const btn = e.target && e.target.closest ? e.target.closest('.mode-btn') : null;
+    if (!btn) return;
+    switchMode(btn.dataset.mode);
+  });
+}
 
 $('ai-level').addEventListener('change', (e) => {
   state.aiLevel = Number(e.target.value);

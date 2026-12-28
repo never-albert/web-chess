@@ -1,7 +1,13 @@
-import Peer from 'peerjs';
-
-// Lightweight WebRTC P2P multiplayer via PeerJS (works 100% statically on GitHub Pages)
+// Lazy-loaded WebRTC P2P multiplayer via PeerJS (keeps startup tiny & Safari 13+ safe)
 const ROOM_PREFIX = 'chesspulse-room-';
+
+let PeerCtorPromise = null;
+function loadPeer() {
+  if (!PeerCtorPromise) {
+    PeerCtorPromise = import('peerjs').then((m) => m.default || m.Peer);
+  }
+  return PeerCtorPromise;
+}
 
 function randomCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -27,11 +33,11 @@ export class OnlineManager {
 
   destroy() {
     if (this.conn) {
-      try { this.conn.close(); } catch {}
+      try { this.conn.close(); } catch (e) {}
       this.conn = null;
     }
     if (this.peer) {
-      try { this.peer.destroy(); } catch {}
+      try { this.peer.destroy(); } catch (e) {}
       this.peer = null;
     }
     this.roomCode = null;
@@ -48,24 +54,31 @@ export class OnlineManager {
     this.myColor = 'w';
     this.onStatus('connecting', `Создание комнаты ${code}...`);
 
-    this.peer = new Peer(ROOM_PREFIX + code);
+    loadPeer()
+      .then((Peer) => {
+        if (this.roomCode !== code) return;
+        this.peer = new Peer(ROOM_PREFIX + code);
 
-    this.peer.on('open', () => {
-      this.onStatus('waiting', `Ожидание соперника... Код: ${code}`);
-    });
+        this.peer.on('open', () => {
+          this.onStatus('waiting', `Ожидание соперника... Код: ${code}`);
+        });
 
-    this.peer.on('connection', (conn) => {
-      if (this.conn && this.conn.open) {
-        conn.close();
-        return;
-      }
-      this.conn = conn;
-      this._bindConn(conn);
-    });
+        this.peer.on('connection', (conn) => {
+          if (this.conn && this.conn.open) {
+            conn.close();
+            return;
+          }
+          this.conn = conn;
+          this._bindConn(conn);
+        });
 
-    this.peer.on('error', (err) => {
-      this.onStatus('error', `Ошибка подключения: ${err.type || err.message}`);
-    });
+        this.peer.on('error', (err) => {
+          this.onStatus('error', `Ошибка подключения: ${(err && (err.type || err.message)) || 'сбой'}`);
+        });
+      })
+      .catch(() => {
+        this.onStatus('error', 'Онлайн-режим не поддерживается в этом браузере.');
+      });
 
     return code;
   }
@@ -78,17 +91,24 @@ export class OnlineManager {
     this.myColor = 'b';
     this.onStatus('connecting', `Подключение к комнате ${code}...`);
 
-    this.peer = new Peer();
+    loadPeer()
+      .then((Peer) => {
+        if (this.roomCode !== code) return;
+        this.peer = new Peer();
 
-    this.peer.on('open', () => {
-      const conn = this.peer.connect(ROOM_PREFIX + code, { reliable: true });
-      this.conn = conn;
-      this._bindConn(conn);
-    });
+        this.peer.on('open', () => {
+          const conn = this.peer.connect(ROOM_PREFIX + code, { reliable: true });
+          this.conn = conn;
+          this._bindConn(conn);
+        });
 
-    this.peer.on('error', (err) => {
-      this.onStatus('error', `Не удалось подключиться (${err.type || 'проверьте код'})`);
-    });
+        this.peer.on('error', (err) => {
+          this.onStatus('error', `Не удалось подключиться (${(err && err.type) || 'проверьте код'})`);
+        });
+      })
+      .catch(() => {
+        this.onStatus('error', 'Онлайн-режим не поддерживается в этом браузере.');
+      });
   }
 
   _bindConn(conn) {

@@ -185,7 +185,7 @@ function quiescence(chess, alpha, beta, maximizing, qDepth, deadline) {
     return maximizing ? -99999 + (qDepth + 2) * 100 : 99999 - (qDepth + 2) * 100;
   }
   const standPat = evaluateBoard(chess);
-  if (qDepth >= 2 || (deadline && performance.now() > deadline)) return standPat;
+  if (qDepth >= 2 || (deadline && Date.now() > deadline)) return standPat;
 
   if (maximizing) {
     if (standPat >= beta) return beta;
@@ -223,7 +223,7 @@ function alphabeta(chess, depth, alpha, beta, maximizing, ply, deadline) {
     return maximizing ? -99999 + ply * 100 : 99999 - ply * 100;
   }
   if (chess.isDraw() || chess.isStalemate()) return 0;
-  if (depth === 0 || (deadline && performance.now() > deadline)) {
+  if (depth === 0 || (deadline && Date.now() > deadline)) {
     return quiescence(chess, alpha, beta, maximizing, 0, deadline);
   }
 
@@ -259,7 +259,7 @@ export function analyzePosition(fen, depth = 2, maxTimeMs = 160, mustEvaluateMov
   const turn = chess.turn();
   const maximizing = turn === 'w';
   const moves = orderMoves(chess.moves({ verbose: true }));
-  const deadline = performance.now() + maxTimeMs;
+  const deadline = Date.now() + maxTimeMs;
 
   if (moves.length === 0) {
     return {
@@ -298,7 +298,7 @@ export function analyzePosition(fen, depth = 2, maxTimeMs = 160, mustEvaluateMov
 
   for (const move of moves) {
     if (playedEntry && sameMove(move, playedEntry.move)) continue;
-    if (performance.now() > deadline && best) break;
+    if (Date.now() > deadline && best) break;
 
     chess.move(move);
     // Prune anything clearly worse than secondBest (gives exact scores for top 2!)
