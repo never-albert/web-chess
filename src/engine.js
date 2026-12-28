@@ -180,6 +180,9 @@ function orderMoves(moves) {
   });
 }
 
+// Reusable scratch Chess instance to avoid allocating new objects on every analysis call
+const scratchChess = new Chess();
+
 function quiescence(chess, alpha, beta, maximizing, qDepth, includeChecks) {
   if (chess.isCheckmate()) {
     return maximizing ? -99999 + (qDepth + 2) * 100 : 99999 - (qDepth + 2) * 100;
@@ -187,7 +190,7 @@ function quiescence(chess, alpha, beta, maximizing, qDepth, includeChecks) {
   if (chess.isDraw() || chess.isStalemate()) return 0;
 
   const standPat = evaluateBoard(chess);
-  if (qDepth >= 4) return standPat;
+  if (qDepth >= 3) return standPat;
 
   if (maximizing) {
     if (standPat >= beta) return beta;
@@ -198,17 +201,21 @@ function quiescence(chess, alpha, beta, maximizing, qDepth, includeChecks) {
   }
 
   const allMoves = chess.moves({ verbose: true });
-  const tactical = orderMoves(
-    allMoves.filter(
-      (m) =>
-        m.captured ||
-        m.promotion ||
-        (includeChecks && qDepth === 0 && (m.san.includes('+') || m.san.includes('#')))
-    )
-  );
+  const tactical = [];
+  for (let i = 0; i < allMoves.length; i++) {
+    const m = allMoves[i];
+    if (
+      m.captured ||
+      m.promotion ||
+      (includeChecks && qDepth === 0 && (m.san.indexOf('+') !== -1 || m.san.indexOf('#') !== -1))
+    ) {
+      tactical.push(m);
+    }
+  }
+  if (tactical.length > 1) orderMoves(tactical);
 
-  for (const move of tactical) {
-    chess.move(move);
+  for (let i = 0; i < tactical.length; i++) {
+    chess.move(tactical[i]);
     const score = quiescence(chess, alpha, beta, !maximizing, qDepth + 1, false);
     chess.undo();
 
@@ -268,7 +275,8 @@ const sameMove = (a, b) =>
  * Pass 2: Refine top 8 candidates + playedMove at depth 2 with alpha-beta (catches forks, pins, mate-in-2, sacs).
  */
 export function analyzePosition(fen, depth = 2, maxTimeMs = 220, mustEvaluateMove = null) {
-  const chess = new Chess(fen);
+  scratchChess.load(fen);
+  const chess = scratchChess;
   const turn = chess.turn();
   const maximizing = turn === 'w';
   const moves = orderMoves(chess.moves({ verbose: true }));
@@ -464,28 +472,29 @@ export const CLASSIFICATIONS = {
 // Check if the played move is a genuine material sacrifice (leaves a valuable piece capturable at a loss)
 function isSacrificeMove(fenBefore, moveObj, playedEvalForMover) {
   const movedPieceVal = PIECE_VALUES[moveObj.piece] || 0;
-  if (movedPieceVal < 300 || moveObj.piece === 'k') return false; // only N, B, R, Q sacrifices
+  if (movedPieceVal < 300 || moveObj.piece === 'k') return false;
 
-  const after = new Chess(fenBefore);
-  after.move({ from: moveObj.from, to: moveObj.to, promotion: moveObj.promotion });
+  scratchChess.load(fenBefore);
+  scratchChess.move({ from: moveObj.from, to: moveObj.to, promotion: moveObj.promotion });
 
-  // If it's immediate checkmate, check if it sacrificed a piece by moving onto an attacked square
-  const oppMoves = after.moves({ verbose: true });
-  const capturesOnDest = oppMoves.filter((m) => m.to === moveObj.to);
+  const oppMoves = scratchChess.moves({ verbose: true });
+  let cheapestAttacker = 9999;
+  let attackerCount = 0;
+  for (let i = 0; i < oppMoves.length; i++) {
+    if (oppMoves[i].to === moveObj.to) {
+      attackerCount++;
+      const v = PIECE_VALUES[oppMoves[i].piece] || 900;
+      if (v < cheapestAttacker) cheapestAttacker = v;
+    }
+  }
 
-  if (capturesOnDest.length === 0) return false;
+  if (attackerCount === 0) return false;
 
-  // Was the capture itself a trade of equal/greater value? If we captured a Queen with a Rook, that's a win, not a sac
   const capturedVal = moveObj.captured ? PIECE_VALUES[moveObj.captured] : 0;
   if (capturedVal >= movedPieceVal) return false;
 
-  // Opponent can capture our piece with a cheaper piece or for free, yet our eval stays >= -30cp
-  const cheapestAttacker = Math.min(...capturesOnDest.map((m) => PIECE_VALUES[m.piece] || 900));
   const netOffer = movedPieceVal - capturedVal;
-
-  // Either opponent captures with a cheaper piece, OR square isn't adequately defended
-  if (netOffer >= 200 && (cheapestAttacker < movedPieceVal || capturesOnDest.length >= 1)) {
-    // Check if our position after the sacrifice is still strong / winning or equal
+  if (netOffer >= 200 && (cheapestAttacker < movedPieceVal || attackerCount >= 1)) {
     if (playedEvalForMover >= -40) {
       return true;
     }

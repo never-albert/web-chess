@@ -416,7 +416,10 @@ function applyMove(moveInput, { broadcast = true, triggerAI = true } = {}) {
       color: move.color,
       from: move.from,
       to: move.to,
-      classification: result,
+      type: result.type,
+      symbol: result.symbol,
+      label: result.label,
+      evalWhite: result.evalWhite,
     });
 
     if (result.type === 'brilliant') sound.playBrilliant();
@@ -425,7 +428,7 @@ function applyMove(moveInput, { broadcast = true, triggerAI = true } = {}) {
     updateEvalBar(result.evalWhite);
     updateFeedbackBanner(move, result);
     updateStatsUI();
-    renderMoveHistory();
+    appendMoveHistory(state.moveLog[state.moveLog.length - 1], state.moveLog.length - 1);
     renderBoard();
 
     if (checkGameOver()) return;
@@ -510,6 +513,52 @@ function updateStatsUI() {
   $('bottom-accuracy').textContent = `Точность: ${avg(topIsWhite ? state.accBlack : state.accWhite)}`;
 }
 
+function createMoveCell(entry, isLatest) {
+  const cell = document.createElement('div');
+  cell.className = isLatest ? 'move-cell latest' : 'move-cell';
+  if (entry) {
+    const mini = document.createElement('span');
+    mini.className = `mini-badge ${entry.type}`;
+    mini.textContent = entry.symbol;
+    mini.title = entry.label;
+
+    const san = document.createElement('span');
+    san.textContent = entry.san;
+
+    cell.appendChild(mini);
+    cell.appendChild(san);
+  }
+  return cell;
+}
+
+// Incremental DOM append (avoids rebuilding the entire history list on every move)
+function appendMoveHistory(entry, idx) {
+  const prevLatest = movesListEl.querySelector('.move-cell.latest');
+  if (prevLatest) prevLatest.classList.remove('latest');
+
+  if (idx === 0) {
+    movesListEl.innerHTML = '';
+  }
+
+  if (idx % 2 === 0) {
+    const row = document.createElement('div');
+    row.className = 'move-row';
+    const num = document.createElement('span');
+    num.className = 'move-num';
+    num.textContent = `${Math.floor(idx / 2) + 1}.`;
+    row.appendChild(num);
+    row.appendChild(createMoveCell(entry, true));
+    row.appendChild(createMoveCell(null, false));
+    movesListEl.appendChild(row);
+  } else {
+    const lastRow = movesListEl.lastElementChild;
+    if (lastRow && lastRow.children.length >= 3) {
+      lastRow.replaceChild(createMoveCell(entry, true), lastRow.children[2]);
+    }
+  }
+  movesListEl.scrollTop = movesListEl.scrollHeight;
+}
+
 function renderMoveHistory() {
   if (state.moveLog.length === 0) {
     movesListEl.innerHTML = '<div class="empty-moves">Ходов пока нет</div>';
@@ -527,22 +576,7 @@ function renderMoveHistory() {
 
     for (let j = 0; j < 2; j++) {
       const entry = state.moveLog[i + j];
-      const cell = document.createElement('div');
-      cell.className = 'move-cell';
-      if (entry) {
-        if (i + j === state.moveLog.length - 1) cell.classList.add('latest');
-        const mini = document.createElement('span');
-        mini.className = `mini-badge ${entry.classification.type}`;
-        mini.textContent = entry.classification.symbol;
-        mini.title = entry.classification.label;
-
-        const san = document.createElement('span');
-        san.textContent = entry.san;
-
-        cell.appendChild(mini);
-        cell.appendChild(san);
-      }
-      row.appendChild(cell);
+      row.appendChild(createMoveCell(entry, Boolean(entry && i + j === state.moveLog.length - 1)));
     }
     frag.appendChild(row);
   }
@@ -764,10 +798,7 @@ $('btn-undo').addEventListener('click', () => {
     if (!undone) break;
     const popped = state.moveLog.pop();
     if (popped) {
-      state.stats[popped.classification.type] = Math.max(
-        0,
-        (state.stats[popped.classification.type] || 1) - 1
-      );
+      state.stats[popped.type] = Math.max(0, (state.stats[popped.type] || 1) - 1);
       if (popped.color === 'w') state.accWhite.pop();
       else state.accBlack.pop();
     }
@@ -776,8 +807,8 @@ $('btn-undo').addEventListener('click', () => {
   gameoverOverlay.classList.add('hidden');
   const prev = state.moveLog[state.moveLog.length - 1];
   state.lastMove = prev ? { from: prev.from, to: prev.to } : null;
-  state.lastBadge = prev ? { square: prev.to, ...prev.classification } : null;
-  state.evalWhite = prev ? prev.classification.evalWhite : 0;
+  state.lastBadge = prev ? { square: prev.to, type: prev.type, symbol: prev.symbol, label: prev.label } : null;
+  state.evalWhite = prev ? prev.evalWhite : 0;
   updateEvalBar(state.evalWhite);
   updateStatsUI();
   renderMoveHistory();
