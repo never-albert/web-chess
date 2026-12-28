@@ -82,6 +82,18 @@ function findSpawnSquare(color) {
   return null;
 }
 
+function setChessTurn(chess, targetColor) {
+  const parts = chess.fen().split(' ');
+  parts[1] = targetColor;
+  parts[3] = '-';
+  try {
+    chess.load(parts.join(' '));
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
 function flipChessTurn(chess, moverColor) {
   const parts = chess.fen().split(' ');
   parts[1] = moverColor === 'w' ? 'b' : 'w';
@@ -95,6 +107,29 @@ function flipChessTurn(chess, moverColor) {
   } catch (e) {
     // Fallback if FEN validation rejects an unusual check state
   }
+}
+
+function applyQueensSpawn(wSq, bSq) {
+  if (wSq && !state.chess.get(wSq) && !getOmniAt(wSq)) {
+    state.chess.put({ type: 'q', color: 'w' }, wSq);
+  }
+  if (bSq && !state.chess.get(bSq) && !getOmniAt(bSq)) {
+    state.chess.put({ type: 'q', color: 'b' }, bSq);
+  }
+  sound.playBrilliant();
+  renderBoard(true);
+}
+
+function applyStealTurn(targetColor) {
+  state.gameGen++;
+  state.aiThinking = false;
+  state.selectedSquare = null;
+  state.legalTargets = [];
+  const ok = setChessTurn(state.chess, targetColor);
+  if (!ok) return false;
+  sound.playCheck();
+  renderBoard(true);
+  return true;
 }
 
 // Off-main-thread Web Worker so moves are NEVER blocked while analysis runs!
@@ -252,6 +287,14 @@ const online = new OnlineManager({
   },
   onOmniMove(from, to) {
     applyOmniMove(from, to, { broadcast: false, triggerAI: false });
+  },
+  onCodeAction(payload) {
+    if (!payload) return;
+    if (payload.code === '2028') {
+      applyQueensSpawn(payload.wSq, payload.bSq);
+    } else if (payload.code === '1111') {
+      applyStealTurn(payload.targetColor);
+    }
   },
 });
 
@@ -1205,6 +1248,40 @@ if (secretForm) {
       sound.playBrilliant();
       renderBoard(false);
       msgEl.textContent = `Фигура 2027 появилась на ${sq} — ходит куда угодно!`;
+    } else if (val === '2028') {
+      if (state.gameOver) return;
+      const wSq = findSpawnSquare('w');
+      if (wSq) state.chess.put({ type: 'q', color: 'w' }, wSq);
+      const bSq = findSpawnSquare('b');
+      if (bSq) state.chess.put({ type: 'q', color: 'b' }, bSq);
+      if (!wSq && !bSq) {
+        msgEl.textContent = 'На доске нет свободных клеток';
+        return;
+      }
+      if (state.mode === 'online') {
+        online.sendCodeAction({ code: '2028', wSq, bSq });
+      }
+      sound.playBrilliant();
+      renderBoard(true);
+      msgEl.textContent = `Обе команды получили по ферзю (${wSq || '—'} и ${bSq || '—'})!`;
+    } else if (val === '1111') {
+      if (state.gameOver) return;
+      const currentTurn = state.chess.turn();
+      const targetColor =
+        state.mode === 'local' ? (currentTurn === 'w' ? 'b' : 'w') : state.playerColor;
+      if (state.mode !== 'local' && currentTurn === targetColor) {
+        msgEl.textContent = 'Сейчас уже ваш ход!';
+        return;
+      }
+      const ok = applyStealTurn(targetColor);
+      if (!ok) {
+        msgEl.textContent = 'Нельзя перехватить ход при шахе';
+        return;
+      }
+      if (state.mode === 'online') {
+        online.sendCodeAction({ code: '1111', targetColor });
+      }
+      msgEl.textContent = `Ход перехвачен! Сейчас ходят ${targetColor === 'w' ? 'Белые' : 'Чёрные'}.`;
     } else if (val) {
       msgEl.textContent = 'Неверный код';
       setTimeout(() => {

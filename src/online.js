@@ -19,7 +19,7 @@ function randomCode() {
 }
 
 export class OnlineManager {
-  constructor({ onStatus, onMove, onReset, onResign, onConnected, onOmniSpawn, onOmniMove }) {
+  constructor({ onStatus, onMove, onReset, onResign, onConnected, onOmniSpawn, onOmniMove, onCodeAction }) {
     this.peer = null;
     this.conn = null;
     this.roomCode = null;
@@ -31,6 +31,7 @@ export class OnlineManager {
     this.onConnected = onConnected;
     this.onOmniSpawn = onOmniSpawn;
     this.onOmniMove = onOmniMove;
+    this.onCodeAction = onCodeAction;
   }
 
   destroy() {
@@ -129,6 +130,7 @@ export class OnlineManager {
       if (data.type === 'resign') this.onResign(data.color);
       if (data.type === 'omniSpawn' && this.onOmniSpawn) this.onOmniSpawn(data.square, data.color);
       if (data.type === 'omniMove' && this.onOmniMove) this.onOmniMove(data.from, data.to);
+      if (data.type === 'codeAction' && this.onCodeAction) this.onCodeAction(data.payload);
     });
 
     conn.on('close', () => {
@@ -163,6 +165,12 @@ export class OnlineManager {
   sendOmniMove(from, to) {
     if (this.isConnected()) {
       this.conn.send({ type: 'omniMove', from, to });
+    }
+  }
+
+  sendCodeAction(payload) {
+    if (this.isConnected()) {
+      this.conn.send({ type: 'codeAction', payload });
     }
   }
 }
