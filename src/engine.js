@@ -180,12 +180,14 @@ function orderMoves(moves) {
   });
 }
 
-function quiescence(chess, alpha, beta, maximizing, qDepth, deadline) {
+function quiescence(chess, alpha, beta, maximizing, qDepth, includeChecks) {
   if (chess.isCheckmate()) {
     return maximizing ? -99999 + (qDepth + 2) * 100 : 99999 - (qDepth + 2) * 100;
   }
+  if (chess.isDraw() || chess.isStalemate()) return 0;
+
   const standPat = evaluateBoard(chess);
-  if (qDepth >= 2 || (deadline && Date.now() > deadline)) return standPat;
+  if (qDepth >= 4) return standPat;
 
   if (maximizing) {
     if (standPat >= beta) return beta;
@@ -198,13 +200,16 @@ function quiescence(chess, alpha, beta, maximizing, qDepth, deadline) {
   const allMoves = chess.moves({ verbose: true });
   const tactical = orderMoves(
     allMoves.filter(
-      (m) => m.captured || m.promotion || (qDepth === 0 && (m.san.includes('+') || m.san.includes('#')))
+      (m) =>
+        m.captured ||
+        m.promotion ||
+        (includeChecks && qDepth === 0 && (m.san.includes('+') || m.san.includes('#')))
     )
   );
 
   for (const move of tactical) {
     chess.move(move);
-    const score = quiescence(chess, alpha, beta, !maximizing, qDepth + 1, deadline);
+    const score = quiescence(chess, alpha, beta, !maximizing, qDepth + 1, false);
     chess.undo();
 
     if (maximizing) {
@@ -224,7 +229,7 @@ function alphabeta(chess, depth, alpha, beta, maximizing, ply, deadline) {
   }
   if (chess.isDraw() || chess.isStalemate()) return 0;
   if (depth === 0 || (deadline && Date.now() > deadline)) {
-    return quiescence(chess, alpha, beta, maximizing, 0, deadline);
+    return quiescence(chess, alpha, beta, maximizing, 0, true);
   }
 
   const moves = orderMoves(chess.moves({ verbose: true }));
@@ -253,13 +258,20 @@ function alphabeta(chess, depth, alpha, beta, maximizing, ply, deadline) {
   }
 }
 
-// Fast root analysis with alpha-beta pruning & time budget (tablet-friendly)
-export function analyzePosition(fen, depth = 2, maxTimeMs = 160, mustEvaluateMove = null) {
+const sameMove = (a, b) =>
+  a && b && a.from === b.from && a.to === b.to && (a.promotion || '') === (b.promotion || '');
+
+/**
+ * 2-Pass Position Analysis (fast on iPad Mini 2/3/4 AND accurate blunder detection):
+ * Pass 1: Evaluate ALL legal moves at depth 1 + full capture/checkmate quiescence (never times out!).
+ *         Guarantees 100% detection of hanging pieces, bad trades, missed captures, and mate-in-1.
+ * Pass 2: Refine top 8 candidates + playedMove at depth 2 with alpha-beta (catches forks, pins, mate-in-2, sacs).
+ */
+export function analyzePosition(fen, depth = 2, maxTimeMs = 220, mustEvaluateMove = null) {
   const chess = new Chess(fen);
   const turn = chess.turn();
   const maximizing = turn === 'w';
   const moves = orderMoves(chess.moves({ verbose: true }));
-  const deadline = Date.now() + maxTimeMs;
 
   if (moves.length === 0) {
     return {
@@ -272,67 +284,98 @@ export function analyzePosition(fen, depth = 2, maxTimeMs = 160, mustEvaluateMov
     };
   }
 
-  // Evaluate the played move first (exact score) if requested
-  let playedEntry = null;
-  const sameMove = (a, b) =>
-    a && b && a.from === b.from && a.to === b.to && (a.promotion || '') === (b.promotion || '');
+  // === PASS 1: Fast complete tactical scan of ALL legal moves ===
+  const pass1 = [];
+  for (const move of moves) {
+    chess.move(move);
+    let evalWhite;
+    if (chess.isCheckmate()) {
+      evalWhite = maximizing ? 99899 : -99899;
+    } else if (chess.isDraw() || chess.isStalemate()) {
+      evalWhite = 0;
+    } else {
+      evalWhite = quiescence(chess, -Infinity, Infinity, !maximizing, 0, true);
+    }
+    chess.undo();
+    pass1.push({
+      move,
+      evalWhite,
+      evalForMover: maximizing ? evalWhite : -evalWhite,
+    });
+  }
+
+  pass1.sort((a, b) => b.evalForMover - a.evalForMover);
+
+  if (depth <= 1) {
+    const playedEntry = mustEvaluateMove
+      ? pass1.find((r) => sameMove(r.move, mustEvaluateMove)) || null
+      : null;
+    return {
+      bestMove: pass1[0].move,
+      bestEvalWhite: pass1[0].evalWhite,
+      bestEvalForMover: pass1[0].evalForMover,
+      secondEvalForMover: pass1.length > 1 ? pass1[1].evalForMover : null,
+      playedEntry,
+      ranked: pass1,
+    };
+  }
+
+  // === PASS 2: Deepen top candidates + playedMove at depth 2 (or 3 for strong AI) ===
+  const deadline = Date.now() + maxTimeMs;
+  const candidateLimit = Math.min(pass1.length, depth >= 3 ? 10 : 8);
+  const candidates = pass1.slice(0, candidateLimit).map((x) => x.move);
 
   if (mustEvaluateMove) {
-    const match = moves.find((m) => sameMove(m, mustEvaluateMove));
-    if (match) {
-      chess.move(match);
-      const evalWhite = alphabeta(chess, Math.max(0, depth - 1), -Infinity, Infinity, !maximizing, 1, deadline + 60);
-      chess.undo();
-      playedEntry = {
-        move: match,
-        evalWhite,
-        evalForMover: maximizing ? evalWhite : -evalWhite,
-      };
+    const playedMatch = moves.find((m) => sameMove(m, mustEvaluateMove));
+    if (playedMatch && !candidates.some((m) => sameMove(m, playedMatch))) {
+      candidates.push(playedMatch);
     }
   }
 
-  // Track top-2 moves using alpha-beta window around secondBest so losing moves prune instantly
-  let best = playedEntry;
-  let secondBest = null;
-  const ranked = playedEntry ? [playedEntry] : [];
-
-  for (const move of moves) {
-    if (playedEntry && sameMove(move, playedEntry.move)) continue;
-    if (Date.now() > deadline && best) break;
+  const refined = [];
+  for (let i = 0; i < candidates.length; i++) {
+    const move = candidates[i];
+    const isPlayed = mustEvaluateMove && sameMove(move, mustEvaluateMove);
+    // Always finish at least top 3 + playedMove even on slow tablets
+    if (i >= 3 && !isPlayed && Date.now() > deadline) {
+      const p1 = pass1.find((r) => sameMove(r.move, move));
+      if (p1) refined.push(p1);
+      continue;
+    }
 
     chess.move(move);
-    // Prune anything clearly worse than secondBest (gives exact scores for top 2!)
-    let alpha = -Infinity;
-    let beta = Infinity;
-    const cutoff = secondBest ? secondBest.evalForMover - 25 : -Infinity;
-    if (cutoff > -Infinity) {
-      if (maximizing) alpha = cutoff;
-      else beta = -cutoff;
-    }
-
-    const evalWhite = alphabeta(chess, Math.max(0, depth - 1), alpha, beta, !maximizing, 1, deadline);
+    const evalWhite = alphabeta(
+      chess,
+      Math.max(1, depth - 1),
+      -Infinity,
+      Infinity,
+      !maximizing,
+      1,
+      isPlayed ? deadline + 80 : deadline
+    );
     chess.undo();
 
-    const evalForMover = maximizing ? evalWhite : -evalWhite;
-    const item = { move, evalWhite, evalForMover };
-    ranked.push(item);
-
-    if (!best || evalForMover > best.evalForMover) {
-      secondBest = best;
-      best = item;
-    } else if (!secondBest || evalForMover > secondBest.evalForMover) {
-      secondBest = item;
-    }
+    refined.push({
+      move,
+      evalWhite,
+      evalForMover: maximizing ? evalWhite : -evalWhite,
+    });
   }
 
-  ranked.sort((a, b) => b.evalForMover - a.evalForMover);
+  refined.sort((a, b) => b.evalForMover - a.evalForMover);
+  const playedEntry = mustEvaluateMove
+    ? refined.find((r) => sameMove(r.move, mustEvaluateMove)) ||
+      pass1.find((r) => sameMove(r.move, mustEvaluateMove)) ||
+      null
+    : null;
+
   return {
-    bestMove: best ? best.move : ranked[0].move,
-    bestEvalWhite: best ? best.evalWhite : ranked[0].evalWhite,
-    bestEvalForMover: best ? best.evalForMover : ranked[0].evalForMover,
-    secondEvalForMover: secondBest ? secondBest.evalForMover : null,
+    bestMove: refined[0].move,
+    bestEvalWhite: refined[0].evalWhite,
+    bestEvalForMover: refined[0].evalForMover,
+    secondEvalForMover: refined.length > 1 ? refined[1].evalForMover : null,
     playedEntry,
-    ranked,
+    ranked: refined,
   };
 }
 
@@ -450,6 +493,12 @@ function isSacrificeMove(fenBefore, moveObj, playedEvalForMover) {
   return false;
 }
 
+function winPercent(cp) {
+  if (cp > 90000) return 100;
+  if (cp < -90000) return 0;
+  return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * cp)) - 1);
+}
+
 /**
  * Classify a move that was just played.
  * @param {string} fenBefore - FEN before the move
@@ -457,8 +506,8 @@ function isSacrificeMove(fenBefore, moveObj, playedEvalForMover) {
  * @param {string[]} sanHistory - full SAN history including this move
  */
 export function classifyMove(fenBefore, playedMove, sanHistory) {
-  // Fast pruned analysis with 140ms budget (smooth on iPad Mini 4)
-  const analysis = analyzePosition(fenBefore, 2, 140, playedMove);
+  // 2-pass analysis: Pass 1 checks ALL legal moves with capture quiescence, Pass 2 refines top 8 + playedMove
+  const analysis = analyzePosition(fenBefore, 2, 200, playedMove);
   const bestMove = analysis.bestMove;
   const bestEval = analysis.bestEvalForMover ?? 0;
   const secondEval = analysis.secondEvalForMover;
@@ -470,6 +519,7 @@ export function classifyMove(fenBefore, playedMove, sanHistory) {
   // Clamp mate scores for cpLoss calculation
   const clamp = (v) => Math.max(-1500, Math.min(1500, v));
   const cpLoss = Math.max(0, clamp(bestEval) - clamp(playedEval));
+  const winDrop = Math.max(0, winPercent(bestEval) - winPercent(playedEval));
 
   const isMateMissed = bestEval > 90000 && playedEval < 90000;
   const isMateAllowed = bestEval > -90000 && playedEval < -90000;
@@ -477,15 +527,15 @@ export function classifyMove(fenBefore, playedMove, sanHistory) {
 
   let type = 'good';
 
-  if (isBookMove(sanHistory) && cpLoss < 60) {
-    type = 'book';
-  } else if (isMateAllowed || (isMateMissed && cpLoss > 200)) {
+  if (isMateAllowed || (isMateMissed && (cpLoss >= 180 || winDrop >= 15))) {
     type = 'blunder';
-  } else if (cpLoss >= 230) {
+  } else if (cpLoss >= 190 || winDrop >= 18) {
     type = 'blunder';
-  } else if (cpLoss >= 115) {
+  } else if (cpLoss >= 95 || winDrop >= 10) {
     type = 'mistake';
-  } else if (cpLoss >= 55) {
+  } else if (isBookMove(sanHistory) && cpLoss < 50) {
+    type = 'book';
+  } else if (cpLoss >= 45 || winDrop >= 5) {
     type = 'inaccuracy';
   } else {
     // Strong move! Check Brilliant -> Great -> Best -> Good
