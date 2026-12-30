@@ -2,6 +2,7 @@ import './styles.css';
 import { Chess } from 'chess.js';
 import { PIECE_IMAGES } from './pieces.js';
 import { ICONS, getBadgeHtml } from './icons.js';
+import { LESSONS } from './lessons.js';
 import { sound } from './sound.js';
 import {
   classifyMove,
@@ -46,7 +47,27 @@ const state = {
   gameGen: 0,
   omniPieces: [], // [{ square, color }] — special "2027" pieces that can move anywhere
   nukeMovesLeft: null, // countdown for secret code 2030
+  lessonIdx: 0,
+  lessonStep: 0,
+  lessonSolved: false,
+  lessonsDone: loadLessonsDone(),
 };
+
+function loadLessonsDone() {
+  try {
+    const raw = localStorage.getItem('chesspulse_lessons_done');
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function saveLessonsDone() {
+  try {
+    localStorage.setItem('chesspulse_lessons_done', JSON.stringify(state.lessonsDone));
+  } catch (e) {}
+}
 
 function getOmniAt(sq) {
   for (let i = 0; i < state.omniPieces.length; i++) {
@@ -404,7 +425,14 @@ function updatePlayerLabels() {
       topAvatar.innerHTML = ICONS.bot;
       bottomName.textContent = userLabel;
       bottomAvatar.innerHTML = state.playerColor === 'w' ? ICONS.kingWhite : ICONS.kingBlack;
-    } else {
+    } else if (state.mode === 'lessons') {
+    const lesson = LESSONS[state.lessonIdx];
+    const side = state.chess.turn() === 'w' ? 'Белые' : 'Чёрные';
+    topName.textContent = `Урок ${lesson.id} из ${LESSONS.length}`;
+    topAvatar.innerHTML = ICONS.bookOpen;
+    bottomName.textContent = `Ваш ход (${side})`;
+    bottomAvatar.innerHTML = state.chess.turn() === 'w' ? ICONS.kingWhite : ICONS.kingBlack;
+  } else {
       topName.textContent = userLabel;
       topAvatar.innerHTML = state.playerColor === 'w' ? ICONS.kingWhite : ICONS.kingBlack;
       bottomName.textContent = botLabel;
@@ -415,6 +443,13 @@ function updatePlayerLabels() {
     topAvatar.innerHTML = topIsWhite ? ICONS.kingWhite : ICONS.kingBlack;
     bottomName.textContent = topIsWhite ? 'Чёрные (Игрок 2)' : 'Белые (Игрок 1)';
     bottomAvatar.innerHTML = topIsWhite ? ICONS.kingBlack : ICONS.kingWhite;
+  } else if (state.mode === 'lessons') {
+    const lesson = LESSONS[state.lessonIdx];
+    const side = state.chess.turn() === 'w' ? 'Белые' : 'Чёрные';
+    topName.textContent = `Урок ${lesson.id} из ${LESSONS.length}`;
+    topAvatar.innerHTML = ICONS.bookOpen;
+    bottomName.textContent = `Ваш ход (${side})`;
+    bottomAvatar.innerHTML = state.chess.turn() === 'w' ? ICONS.kingWhite : ICONS.kingBlack;
   } else {
     const mySide = state.playerColor === 'w' ? 'Белые' : 'Чёрные';
     const oppSide = state.playerColor === 'w' ? 'Чёрные' : 'Белые';
@@ -426,7 +461,14 @@ function updatePlayerLabels() {
       topAvatar.innerHTML = ICONS.globe;
       bottomName.textContent = `Вы (${mySide})`;
       bottomAvatar.innerHTML = state.playerColor === 'w' ? ICONS.kingWhite : ICONS.kingBlack;
-    } else {
+    } else if (state.mode === 'lessons') {
+    const lesson = LESSONS[state.lessonIdx];
+    const side = state.chess.turn() === 'w' ? 'Белые' : 'Чёрные';
+    topName.textContent = `Урок ${lesson.id} из ${LESSONS.length}`;
+    topAvatar.innerHTML = ICONS.bookOpen;
+    bottomName.textContent = `Ваш ход (${side})`;
+    bottomAvatar.innerHTML = state.chess.turn() === 'w' ? ICONS.kingWhite : ICONS.kingBlack;
+  } else {
       topName.textContent = `Вы (${mySide})`;
       topAvatar.innerHTML = state.playerColor === 'w' ? ICONS.kingWhite : ICONS.kingBlack;
       bottomName.textContent = `Соперник (${oppSide})`;
@@ -438,6 +480,7 @@ function updatePlayerLabels() {
 function canInteractWithColor(color) {
   if (state.gameOver || state.aiThinking) return false;
   if (state.chess.turn() !== color) return false;
+  if (state.mode === 'lessons') return !state.lessonSolved && color === state.playerColor;
   if (state.mode === 'ai') return color === state.playerColor;
   if (state.mode === 'online') return online.isConnected() && color === state.playerColor;
   return true; // local
@@ -494,7 +537,14 @@ function renderBoard(boardChanged = true) {
         cell.imgEl.src = PIECE_IMAGES[pieceKey];
         cell.imgEl.alt = pieceKey;
         cell.imgEl.className = 'piece';
-      } else {
+      } else if (state.mode === 'lessons') {
+    const lesson = LESSONS[state.lessonIdx];
+    const side = state.chess.turn() === 'w' ? 'Белые' : 'Чёрные';
+    topName.textContent = `Урок ${lesson.id} из ${LESSONS.length}`;
+    topAvatar.innerHTML = ICONS.bookOpen;
+    bottomName.textContent = `Ваш ход (${side})`;
+    bottomAvatar.innerHTML = state.chess.turn() === 'w' ? ICONS.kingWhite : ICONS.kingBlack;
+  } else {
         cell.imgEl.className = 'piece hidden';
       }
     }
@@ -551,6 +601,13 @@ function selectSquare(sqName, reRender = true) {
   if (!piece || !canInteractWithColor(piece.color)) {
     state.selectedSquare = null;
     state.legalTargets = [];
+  } else if (state.mode === 'lessons') {
+    const lesson = LESSONS[state.lessonIdx];
+    const side = state.chess.turn() === 'w' ? 'Белые' : 'Чёрные';
+    topName.textContent = `Урок ${lesson.id} из ${LESSONS.length}`;
+    topAvatar.innerHTML = ICONS.bookOpen;
+    bottomName.textContent = `Ваш ход (${side})`;
+    bottomAvatar.innerHTML = state.chess.turn() === 'w' ? ICONS.kingWhite : ICONS.kingBlack;
   } else {
     state.selectedSquare = sqName;
     const moves = state.chess.moves({ square: sqName, verbose: true });
@@ -581,6 +638,11 @@ function onSquareClick(sqName) {
 }
 
 function tryUserMove(from, to) {
+  if (state.mode === 'lessons') {
+    handleLessonMove(from, to);
+    return;
+  }
+
   const omni = getOmniAt(from);
   if (omni && canInteractWithColor(omni.color)) {
     const p = state.chess.get(to);
@@ -622,7 +684,11 @@ function openPromotionModal(from, to, color) {
       promoModal.classList.add('hidden');
       const move = { from, to, promotion: p };
       state.pendingPromo = null;
-      applyMove(move, { broadcast: true, triggerAI: true });
+      if (state.mode === 'lessons') {
+        checkLessonMove(move);
+      } else {
+        applyMove(move, { broadcast: true, triggerAI: true });
+      }
     });
     promoChoices.appendChild(btn);
   }
@@ -736,6 +802,13 @@ function applyMove(moveInput, { broadcast = true, triggerAI = true } = {}) {
     sound.playCastle();
   } else if (move.captured) {
     sound.playCapture();
+  } else if (state.mode === 'lessons') {
+    const lesson = LESSONS[state.lessonIdx];
+    const side = state.chess.turn() === 'w' ? 'Белые' : 'Чёрные';
+    topName.textContent = `Урок ${lesson.id} из ${LESSONS.length}`;
+    topAvatar.innerHTML = ICONS.bookOpen;
+    bottomName.textContent = `Ваш ход (${side})`;
+    bottomAvatar.innerHTML = state.chess.turn() === 'w' ? ICONS.kingWhite : ICONS.kingBlack;
   } else {
     sound.playMove();
   }
@@ -789,6 +862,13 @@ function applyMove(moveInput, { broadcast = true, triggerAI = true } = {}) {
       move: plainMove,
       sanHistory,
     });
+  } else if (state.mode === 'lessons') {
+    const lesson = LESSONS[state.lessonIdx];
+    const side = state.chess.turn() === 'w' ? 'Белые' : 'Чёрные';
+    topName.textContent = `Урок ${lesson.id} из ${LESSONS.length}`;
+    topAvatar.innerHTML = ICONS.bookOpen;
+    bottomName.textContent = `Ваш ход (${side})`;
+    bottomAvatar.innerHTML = state.chess.turn() === 'w' ? ICONS.kingWhite : ICONS.kingBlack;
   } else {
     setTimeout(() => {
       if (gen !== state.gameGen) return;
@@ -857,6 +937,13 @@ function scheduleAIMove() {
         level,
       });
     }, 180);
+  } else if (state.mode === 'lessons') {
+    const lesson = LESSONS[state.lessonIdx];
+    const side = state.chess.turn() === 'w' ? 'Белые' : 'Чёрные';
+    topName.textContent = `Урок ${lesson.id} из ${LESSONS.length}`;
+    topAvatar.innerHTML = ICONS.bookOpen;
+    bottomName.textContent = `Ваш ход (${side})`;
+    bottomAvatar.innerHTML = state.chess.turn() === 'w' ? ICONS.kingWhite : ICONS.kingBlack;
   } else {
     setTimeout(() => {
       if (gen !== state.gameGen || state.gameOver || state.mode !== 'ai') {
@@ -879,6 +966,13 @@ function updateEvalBar(evalWhite) {
   let whitePct = 50;
   if (Math.abs(evalWhite) > 90000) {
     whitePct = evalWhite > 0 ? 97 : 3;
+  } else if (state.mode === 'lessons') {
+    const lesson = LESSONS[state.lessonIdx];
+    const side = state.chess.turn() === 'w' ? 'Белые' : 'Чёрные';
+    topName.textContent = `Урок ${lesson.id} из ${LESSONS.length}`;
+    topAvatar.innerHTML = ICONS.bookOpen;
+    bottomName.textContent = `Ваш ход (${side})`;
+    bottomAvatar.innerHTML = state.chess.turn() === 'w' ? ICONS.kingWhite : ICONS.kingBlack;
   } else {
     const clamped = Math.max(-1000, Math.min(1000, evalWhite));
     whitePct = 50 + 46 * (2 / (1 + Math.exp(-0.004 * clamped)) - 1);
@@ -891,6 +985,13 @@ function updateEvalBar(evalWhite) {
   if (evalWhite >= 0) {
     evalLabelBottom.textContent = state.flipped ? '' : text;
     evalLabelTop.textContent = state.flipped ? text : '';
+  } else if (state.mode === 'lessons') {
+    const lesson = LESSONS[state.lessonIdx];
+    const side = state.chess.turn() === 'w' ? 'Белые' : 'Чёрные';
+    topName.textContent = `Урок ${lesson.id} из ${LESSONS.length}`;
+    topAvatar.innerHTML = ICONS.bookOpen;
+    bottomName.textContent = `Ваш ход (${side})`;
+    bottomAvatar.innerHTML = state.chess.turn() === 'w' ? ICONS.kingWhite : ICONS.kingBlack;
   } else {
     evalLabelTop.textContent = state.flipped ? '' : text;
     evalLabelBottom.textContent = state.flipped ? text : '';
@@ -981,6 +1082,13 @@ function appendMoveHistory(entry, idx) {
     row.appendChild(createMoveCell(entry, true));
     row.appendChild(createMoveCell(null, false));
     movesListEl.appendChild(row);
+  } else if (state.mode === 'lessons') {
+    const lesson = LESSONS[state.lessonIdx];
+    const side = state.chess.turn() === 'w' ? 'Белые' : 'Чёрные';
+    topName.textContent = `Урок ${lesson.id} из ${LESSONS.length}`;
+    topAvatar.innerHTML = ICONS.bookOpen;
+    bottomName.textContent = `Ваш ход (${side})`;
+    bottomAvatar.innerHTML = state.chess.turn() === 'w' ? ICONS.kingWhite : ICONS.kingBlack;
   } else {
     const lastRow = movesListEl.lastElementChild;
     if (lastRow && lastRow.children.length >= 3) {
@@ -1170,6 +1278,164 @@ function resetGame(broadcast = true) {
   }
 }
 
+// === Lessons Mode Logic ===
+function renderLessonsList() {
+  const listEl = $('lessons-list');
+  const progEl = $('lesson-progress');
+  if (!listEl) return;
+
+  if (progEl) {
+    progEl.textContent = `Пройдено: ${state.lessonsDone.length} / ${LESSONS.length}`;
+  }
+
+  const frag = document.createDocumentFragment();
+  for (let i = 0; i < LESSONS.length; i++) {
+    const l = LESSONS[i];
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = i === state.lessonIdx ? 'lesson-item active' : 'lesson-item';
+    const isDone = state.lessonsDone.indexOf(l.id) !== -1;
+
+    btn.innerHTML =
+      `<span class="lesson-item-left"><span class="lesson-num">${l.id}.</span><span class="lesson-name">${l.title}</span></span>` +
+      (isDone
+        ? `<span class="lesson-done-ico" title="Пройдено">${ICONS.check}</span>`
+        : `<span class="lesson-tag">${l.category}</span>`);
+
+    btn.addEventListener('click', () => loadLesson(i));
+    frag.appendChild(btn);
+  }
+  listEl.innerHTML = '';
+  listEl.appendChild(frag);
+}
+
+function loadLesson(idx) {
+  const safeIdx = Math.max(0, Math.min(LESSONS.length - 1, idx));
+  state.lessonIdx = safeIdx;
+  state.lessonStep = 0;
+  state.lessonSolved = false;
+  state.gameGen++;
+  state.gameOver = false;
+  state.aiThinking = false;
+  state.selectedSquare = null;
+  state.legalTargets = [];
+  state.lastMove = null;
+  state.lastBadge = null;
+  state.omniPieces = [];
+  state.nukeMovesLeft = null;
+
+  const lesson = LESSONS[safeIdx];
+  state.chess.load(lesson.fen);
+  state.playerColor = state.chess.turn();
+  state.flipped = state.playerColor === 'b';
+
+  gameoverOverlay.classList.add('hidden');
+  promoModal.classList.add('hidden');
+
+  $('lesson-cat').textContent = lesson.category;
+  $('lesson-title').textContent = `Урок ${lesson.id}. ${lesson.title}`;
+  $('lesson-desc').textContent = lesson.desc;
+
+  const statusEl = $('lesson-status');
+  statusEl.className = 'lesson-status hidden';
+  statusEl.textContent = '';
+
+  const nextBtn = $('btn-lesson-next');
+  if (nextBtn) {
+    nextBtn.textContent = safeIdx < LESSONS.length - 1 ? 'Следующий урок' : 'К первому уроку';
+  }
+
+  updateEvalBar(0);
+  updatePlayerLabels();
+  renderLessonsList();
+  renderBoard(true);
+}
+
+function handleLessonMove(from, to) {
+  const piece = state.chess.get(from);
+  if (!piece || !canInteractWithColor(piece.color)) return;
+  const legal = state.chess.moves({ square: from, verbose: true }).filter((m) => m.to === to);
+  if (legal.length === 0) {
+    state.selectedSquare = null;
+    state.legalTargets = [];
+    renderBoard(false);
+    return;
+  }
+  if (legal.some((m) => m.promotion)) {
+    openPromotionModal(from, to, piece.color);
+    return;
+  }
+  checkLessonMove({ from, to });
+}
+
+function checkLessonMove(moveInput) {
+  const lesson = LESSONS[state.lessonIdx];
+  const step = lesson.steps[state.lessonStep];
+  if (!step) return;
+
+  const uci = moveInput.from + moveInput.to + (moveInput.promotion || '');
+  const isCorrect = step.accepted.indexOf(uci) !== -1;
+
+  state.selectedSquare = null;
+  state.legalTargets = [];
+
+  const statusEl = $('lesson-status');
+
+  if (!isCorrect) {
+    sound.playBlunder();
+    statusEl.className = 'lesson-status err';
+    statusEl.textContent = 'Не тот ход — прочитай задание и попробуй ещё раз!';
+    renderBoard(false);
+    return;
+  }
+
+  const move = state.chess.move(moveInput);
+  if (!move) return;
+  state.lastMove = { from: move.from, to: move.to };
+  state.lastBadge = {
+    square: move.to,
+    type: lesson.id === 25 && state.lessonStep === 0 ? 'brilliant' : 'best',
+    symbol: lesson.id === 25 && state.lessonStep === 0 ? '!!' : '★',
+    label: 'Верный ход!',
+  };
+
+  if (move.captured) sound.playCapture();
+  else sound.playMove();
+  sound.playBrilliant();
+
+  state.lessonStep++;
+  renderBoard(true);
+
+  if (step.reply && state.lessonStep < lesson.steps.length) {
+    statusEl.className = 'lesson-status ok';
+    statusEl.textContent = 'Отлично! Продолжай комбинацию...';
+    const curGen = state.gameGen;
+    setTimeout(() => {
+      if (curGen !== state.gameGen || state.mode !== 'lessons') return;
+      const rFrom = step.reply.slice(0, 2);
+      const rTo = step.reply.slice(2, 4);
+      const rPromo = step.reply[4];
+      const replyMove = state.chess.move({ from: rFrom, to: rTo, promotion: rPromo });
+      if (replyMove) {
+        state.lastMove = { from: replyMove.from, to: replyMove.to };
+        state.lastBadge = null;
+        if (replyMove.captured) sound.playCapture();
+        else sound.playMove();
+        renderBoard(true);
+      }
+    }, 450);
+  } else {
+    state.lessonSolved = true;
+    if (state.lessonsDone.indexOf(lesson.id) === -1) {
+      state.lessonsDone.push(lesson.id);
+      saveLessonsDone();
+    }
+    statusEl.className = 'lesson-status ok';
+    statusEl.textContent = 'Урок пройден! Отличная работа.';
+    renderLessonsList();
+  }
+}
+
 // === Event Listeners ===
 function switchMode(newMode) {
   if (!newMode) return;
@@ -1178,13 +1444,22 @@ function switchMode(newMode) {
   });
   state.mode = newMode;
 
+  const isLessons = state.mode === 'lessons';
   $('ai-settings').classList.toggle('hidden', state.mode !== 'ai');
   $('online-settings').classList.toggle('hidden', state.mode !== 'online');
+  $('lessons-panel').classList.toggle('hidden', !isLessons);
+  $('eval-feedback').classList.toggle('hidden', isLessons);
+  document.querySelector('.stats-card').classList.toggle('hidden', isLessons);
+  document.querySelector('.history-card').classList.toggle('hidden', isLessons);
 
   if (state.mode !== 'online') {
     online.destroy();
   }
-  resetGame(false);
+  if (isLessons) {
+    loadLesson(state.lessonIdx);
+  } else {
+    resetGame(false);
+  }
 }
 
 let lastModeTouchAt = 0;
@@ -1219,7 +1494,15 @@ $('player-color').addEventListener('change', (e) => {
   resetGame(false);
 });
 
-$('btn-new').addEventListener('click', () => resetGame(true));
+$('btn-new').addEventListener('click', () => {
+  if (state.mode === 'lessons') loadLesson(state.lessonIdx);
+  else resetGame(true);
+});
+$('btn-lesson-retry').addEventListener('click', () => loadLesson(state.lessonIdx));
+$('btn-lesson-next').addEventListener('click', () => {
+  const next = (state.lessonIdx + 1) % LESSONS.length;
+  loadLesson(next);
+});
 $('btn-gameover-new').addEventListener('click', () => resetGame(true));
 $('btn-gameover-close').addEventListener('click', () => gameoverOverlay.classList.add('hidden'));
 

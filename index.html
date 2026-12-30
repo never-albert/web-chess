@@ -17,7 +17,8 @@
       <div class="mode-tabs" id="mode-tabs" role="tablist">
         <button type="button" class="mode-btn active" data-mode="ai"><span class="btn-ico" data-ico="bot"></span><span>Против бота</span></button>
         <button type="button" class="mode-btn" data-mode="local"><span class="btn-ico" data-ico="users"></span><span>На двоих</span></button>
-        <button type="button" class="mode-btn" data-mode="online"><span class="btn-ico" data-ico="globe"></span><span>Онлайн с другом</span></button>
+        <button type="button" class="mode-btn" data-mode="online"><span class="btn-ico" data-ico="globe"></span><span>Онлайн</span></button>
+        <button type="button" class="mode-btn" data-mode="lessons"><span class="btn-ico" data-ico="bookOpen"></span><span>Уроки</span></button>
       </div>
       <div class="topbar-actions">
         <button type="button" id="btn-sound" class="icon-btn" title="Звук"></button>
@@ -167,6 +168,22 @@
             <input type="text" id="join-room-input" placeholder="Введите код комнаты..." />
             <button type="button" id="btn-join-room" class="secondary-btn">Войти</button>
           </div>
+        </div>
+
+        <div class="panel-card mode-card hidden" id="lessons-panel">
+          <div class="lesson-top-row">
+            <span class="lesson-cat" id="lesson-cat">Фигуры</span>
+            <span class="lesson-progress" id="lesson-progress">Пройдено: 0 / 25</span>
+          </div>
+          <div class="lesson-title" id="lesson-title">Урок 1. Ход ладьи</div>
+          <div class="lesson-desc" id="lesson-desc"></div>
+          <div class="lesson-status hidden" id="lesson-status"></div>
+          <div class="lesson-actions">
+            <button type="button" id="btn-lesson-retry" class="secondary-btn">Повторить</button>
+            <button type="button" id="btn-lesson-next" class="primary-btn">Следующий урок</button>
+          </div>
+          <div class="card-title lesson-list-heading">Все уроки (25)</div>
+          <div class="lessons-list" id="lessons-list"></div>
         </div>
 
         <!-- Move Evaluation Banner -->

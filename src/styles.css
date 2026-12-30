@@ -1136,6 +1136,149 @@ input[type="text"]:focus {
   font-weight: 600;
 }
 
+/* Lessons Panel */
+.lesson-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+}
+
+.lesson-cat {
+  background: rgba(129, 182, 76, 0.16);
+  color: var(--accent);
+  border: 1px solid rgba(129, 182, 76, 0.35);
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-weight: 700;
+}
+
+.lesson-progress {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.lesson-title {
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.lesson-desc {
+  font-size: 13.5px;
+  color: var(--muted);
+  line-height: 1.48;
+}
+
+.lesson-status {
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.lesson-status.ok {
+  background: rgba(129, 182, 76, 0.18);
+  color: #a6e26a;
+  border: 1px solid rgba(129, 182, 76, 0.4);
+}
+
+.lesson-status.err {
+  background: rgba(202, 52, 49, 0.18);
+  color: #ff8a87;
+  border: 1px solid rgba(202, 52, 49, 0.4);
+}
+
+.lesson-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.lesson-list-heading {
+  margin-top: 6px;
+  margin-bottom: 4px;
+}
+
+.lessons-list {
+  max-height: 310px;
+  overflow-y: auto;
+  background: #181714;
+  border-radius: 8px;
+  padding: 6px;
+  contain: content;
+}
+
+.lesson-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text);
+  padding: 7px 9px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  margin-bottom: 3px;
+}
+
+.lesson-item:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.lesson-item.active {
+  background: var(--surface-2);
+  border-color: var(--accent);
+}
+
+.lesson-item-left {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.lesson-num {
+  color: var(--muted);
+  width: 24px;
+  flex-shrink: 0;
+  font-weight: 700;
+}
+
+.lesson-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lesson-tag {
+  font-size: 10.5px;
+  color: var(--muted);
+  margin-left: 8px;
+  flex-shrink: 0;
+}
+
+.lesson-done-ico {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #111;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 6px;
+  flex-shrink: 0;
+}
+
+.lesson-done-ico .badge-svg {
+  width: 11px;
+  height: 11px;
+}
+
 /* Tablet & iPad Mini 4 (768x1024 portrait & 1024x768 landscape) */
 @media (max-width: 1060px) {
   #app {
