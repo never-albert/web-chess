@@ -56,6 +56,8 @@ const state = {
   practiceStars: [], // ['a8', 'h8', ...]
   practiceTotalStars: 0,
   practiceObstacles: [], // [{ type, color, square }]
+  gameCoachEnabled: true,
+  isFullscreen: false,
 };
 
 function loadLessonsDone() {
@@ -409,6 +411,12 @@ function initStaticIcons() {
   if (brandIcon) brandIcon.innerHTML = ICONS.knight;
   $('btn-sound').innerHTML = ICONS.soundOn;
   $('btn-flip').innerHTML = ICONS.flip;
+  const btnFs = $('btn-fullscreen');
+  if (btnFs) btnFs.innerHTML = ICONS.expand;
+  const btnExitFs = $('btn-exit-fullscreen');
+  if (btnExitFs) btnExitFs.innerHTML = ICONS.compress;
+  const btnGameCoach = $('btn-game-coach');
+  if (btnGameCoach) btnGameCoach.innerHTML = ICONS.coach;
 
   const coachAv = $('coach-avatar');
   if (coachAv) coachAv.innerHTML = ICONS.coach;
@@ -958,7 +966,41 @@ function handleMoveClassified(moveIdx, move, result) {
     updateEvalBar(result.evalWhite);
     updateFeedbackBanner(move, result);
     renderBoard(false);
+    coachReactToMove(move, result);
   }
+}
+
+const COACH_REACTIONS = {
+  blunder: [
+    'Ой! Это зевок! Будь внимательнее с защитой фигур.',
+    'Упс, серьёзный зевок! Соперник может этим воспользоваться.',
+    'Зевок! Проверяй, какие фигуры остались под боем.',
+  ],
+  brilliant: [
+    'Бриллиантовый ход! Просто гениальная тактика!',
+    'Вау, бриллиантовый ход! Красивейшая жертва!',
+    'Невероятно! Бриллиантовый ход уровня гроссмейстера!',
+  ],
+  great: [
+    'Отличный ход! Ты нашёл единственно верное решение!',
+    'Блестяще! Очень сильный и точный ход.',
+  ],
+  best: [
+    'Лучший ход! Именно так бы сыграл движок.',
+    'Точно в цель — это лучший ход в позиции!',
+    'Отличная точность, сильнейший ход!',
+  ],
+};
+
+function coachReactToMove(move, result) {
+  if (!state.gameCoachEnabled || state.mode === 'lessons' || state.gameOver) return;
+  // In AI/online mode, comment on the player's own moves so the coach doesn't talk over the bot
+  if ((state.mode === 'ai' || state.mode === 'online') && move.color !== state.playerColor) return;
+
+  const lines = COACH_REACTIONS[result.type];
+  if (!lines || !lines.length) return;
+  const line = lines[Math.floor(Math.random() * lines.length)];
+  coach.speak(line);
 }
 
 function scheduleAIMove() {
@@ -1671,6 +1713,65 @@ $('btn-flip').addEventListener('click', () => {
 $('btn-sound').addEventListener('click', (e) => {
   sound.enabled = !sound.enabled;
   e.currentTarget.innerHTML = sound.enabled ? ICONS.soundOn : ICONS.soundOff;
+});
+
+$('btn-game-coach').addEventListener('click', (e) => {
+  state.gameCoachEnabled = !state.gameCoachEnabled;
+  e.currentTarget.classList.toggle('active-ico', state.gameCoachEnabled);
+  if (!state.gameCoachEnabled) {
+    coach.stop();
+  } else {
+    coach.speak('Тренер на связи! Буду комментировать лучшие ходы и зевки.');
+  }
+});
+
+// Fullscreen board mode (CSS viewport fit for iPad Mini / iOS 12 + optional native fullscreen on desktop)
+function updateFullscreenBoardSize() {
+  const section = document.querySelector('.board-section');
+  if (!section) return;
+  if (!state.isFullscreen) {
+    section.style.maxWidth = '';
+    return;
+  }
+  const vw = window.innerWidth || 768;
+  const vh = window.innerHeight || 768;
+  // Reserve ~128px vertically for top/bottom player bars + padding, +38px width for eval bar
+  const maxByHeight = Math.max(260, vh - 128) + 38;
+  const maxByWidth = Math.max(260, vw - 20);
+  section.style.maxWidth = Math.floor(Math.min(maxByHeight, maxByWidth)) + 'px';
+}
+
+function setBoardFullscreen(enable) {
+  state.isFullscreen = Boolean(enable);
+  document.body.classList.toggle('board-fullscreen', state.isFullscreen);
+  updateFullscreenBoardSize();
+
+  try {
+    if (state.isFullscreen) {
+      const el = document.documentElement;
+      if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
+    } else if (document.fullscreenElement && document.exitFullscreen) {
+      document.exitFullscreen().catch(() => {});
+    }
+  } catch (e) {}
+}
+
+$('btn-fullscreen').addEventListener('click', () => setBoardFullscreen(!state.isFullscreen));
+$('btn-exit-fullscreen').addEventListener('click', () => setBoardFullscreen(false));
+
+window.addEventListener('resize', updateFullscreenBoardSize);
+window.addEventListener('orientationchange', () => setTimeout(updateFullscreenBoardSize, 150));
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && state.isFullscreen) {
+    setBoardFullscreen(false);
+  }
+});
+document.addEventListener('fullscreenchange', () => {
+  if (!document.fullscreenElement && state.isFullscreen) {
+    state.isFullscreen = false;
+    document.body.classList.remove('board-fullscreen');
+    updateFullscreenBoardSize();
+  }
 });
 
 $('btn-undo').addEventListener('click', () => {

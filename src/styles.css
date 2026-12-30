@@ -382,6 +382,12 @@ button:active {
   background: #363430;
 }
 
+.icon-btn.active-ico {
+  color: var(--c-brilliant);
+  border-color: rgba(27, 172, 166, 0.45);
+  background: rgba(27, 172, 166, 0.14);
+}
+
 /* Main Workspace */
 .workspace {
   display: grid;
@@ -1374,6 +1380,45 @@ input[type="text"]:focus {
 .lesson-done-ico .badge-svg {
   width: 11px;
   height: 11px;
+}
+
+/* Fullscreen Board Mode (works on desktop & iPad Mini iOS 12 without CSS min()/clamp()) */
+body.board-fullscreen {
+  overflow: hidden;
+}
+
+body.board-fullscreen #app {
+  max-width: none;
+  width: 100%;
+  height: 100vh;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+}
+
+body.board-fullscreen .topbar,
+body.board-fullscreen .side-panel,
+body.board-fullscreen .code-bar {
+  display: none !important;
+}
+
+body.board-fullscreen .workspace {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+  height: 100%;
+}
+
+body.board-fullscreen .board-section {
+  width: 100%;
+  margin: 0 auto;
+}
+
+body.board-fullscreen #btn-exit-fullscreen {
+  display: grid !important;
 }
 
 /* Tablet & iPad Mini (768x1024 portrait & 1024x768 landscape) */

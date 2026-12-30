@@ -21,6 +21,8 @@
         <button type="button" class="mode-btn" data-mode="lessons"><span class="btn-ico" data-ico="bookOpen"></span><span>Уроки</span></button>
       </div>
       <div class="topbar-actions">
+        <button type="button" id="btn-game-coach" class="icon-btn active-ico" title="Голос тренера в партии (вкл/выкл)"></button>
+        <button type="button" id="btn-fullscreen" class="icon-btn" title="Полноэкранный режим доски"></button>
         <button type="button" id="btn-sound" class="icon-btn" title="Звук"></button>
         <button type="button" id="btn-flip" class="icon-btn" title="Перевернуть доску"></button>
         <button type="button" id="btn-new" class="primary-btn">Новая партия</button>
@@ -41,6 +43,7 @@
           <div class="player-right">
             <span class="accuracy-pill" id="top-accuracy" title="Точность игры">Точность: —</span>
             <div class="turn-dot" id="top-turn"></div>
+            <button type="button" id="btn-exit-fullscreen" class="icon-btn tiny-ico hidden" title="Выйти из полноэкранного режима"></button>
           </div>
         </div>
 
