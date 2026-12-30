@@ -39,6 +39,10 @@ export const ICONS = {
     '<svg class="badge-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>',
   nuke:
     '<svg class="svg-ico svg-lg svg-nuke" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="2.2" fill="currentColor"/><path d="M12 2a10 10 0 0 1 8.66 5l-5.2 3a4 4 0 0 0-6.92 0l-5.2-3A10 10 0 0 1 12 2z"/><path d="M12 22a10 10 0 0 1-8.66-5l5.2-3a4 4 0 0 0 3.46 2v6z"/><path d="M12 22a10 10 0 0 0 8.66-5l-5.2-3a4 4 0 0 1-3.46 2v6z"/></svg>',
+  coach:
+    '<svg class="svg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M5 20a7 7 0 0 1 14 0"/><path d="M18 8a6 6 0 0 0-12 0"/><path d="M18 10h1.5a1.5 1.5 0 0 1 0 3H18"/></svg>',
+  replay:
+    '<svg class="svg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>',
 };
 
 // Returns HTML content for a move classification badge (SVG for book/best/good, crisp text for !!/!/?!/?/??)

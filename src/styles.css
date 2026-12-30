@@ -1149,6 +1149,75 @@ input[type="text"]:focus {
   display: block;
 }
 
+.coach-box {
+  background: #181714;
+  border: 1px solid rgba(27, 172, 166, 0.35);
+  border-radius: 10px;
+  padding: 10px;
+  margin-bottom: 12px;
+}
+
+.coach-box.speaking {
+  border-color: var(--c-brilliant);
+}
+
+.coach-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.coach-id {
+  display: flex;
+  align-items: center;
+}
+
+.coach-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: rgba(27, 172, 166, 0.2);
+  color: var(--c-brilliant);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-right: 8px;
+  flex-shrink: 0;
+}
+
+.coach-name {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--text);
+}
+
+.coach-sub {
+  font-size: 11px;
+  color: var(--c-brilliant);
+  font-weight: 600;
+}
+
+.coach-btns {
+  display: flex;
+  align-items: center;
+}
+
+.icon-btn.tiny-ico {
+  width: 32px;
+  height: 32px;
+  margin-left: 6px;
+}
+
+.coach-bubble {
+  font-size: 12.8px;
+  line-height: 1.44;
+  color: var(--text);
+  background: var(--surface-2);
+  padding: 8px 10px;
+  border-radius: 8px;
+}
+
 .lesson-top-row {
   display: flex;
   align-items: center;

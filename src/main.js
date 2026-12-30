@@ -4,6 +4,7 @@ import { PIECE_IMAGES } from './pieces.js';
 import { ICONS, getBadgeHtml } from './icons.js';
 import { LESSONS, getPracticePieceMoves } from './lessons.js';
 import { sound } from './sound.js';
+import { coach } from './coach.js';
 import {
   classifyMove,
   getAIMove,
@@ -408,6 +409,26 @@ function initStaticIcons() {
   if (brandIcon) brandIcon.innerHTML = ICONS.knight;
   $('btn-sound').innerHTML = ICONS.soundOn;
   $('btn-flip').innerHTML = ICONS.flip;
+
+  const coachAv = $('coach-avatar');
+  if (coachAv) coachAv.innerHTML = ICONS.coach;
+  const coachRep = $('btn-coach-replay');
+  if (coachRep) coachRep.innerHTML = ICONS.replay;
+  const coachV = $('btn-coach-voice');
+  if (coachV) coachV.innerHTML = ICONS.soundOn;
+
+  coach.onSpeakingChange = (isSpeaking) => {
+    const box = $('coach-box');
+    const sub = $('coach-sub');
+    if (box) box.classList.toggle('speaking', isSpeaking);
+    if (sub) {
+      sub.textContent = !coach.enabled
+        ? 'Голос выключен'
+        : isSpeaking
+          ? 'Говорит...'
+          : 'Голосовые комментарии';
+    }
+  };
 
   document.querySelectorAll('[data-ico]').forEach((el) => {
     const key = el.getAttribute('data-ico');
@@ -1277,6 +1298,12 @@ function resetGame(broadcast = true) {
   }
 }
 
+function coachSay(text) {
+  const bubble = $('coach-bubble');
+  if (bubble) bubble.textContent = text;
+  coach.speak(text);
+}
+
 // === Lessons Mode Logic ===
 function renderLessonsList() {
   const listEl = $('lessons-list');
@@ -1383,6 +1410,8 @@ function loadLesson(idx) {
   updatePlayerLabels();
   renderLessonsList();
   renderBoard(true);
+
+  coachSay(`Урок ${lesson.id}: ${lesson.title}. ${lesson.desc}`);
 }
 
 function handleLessonMove(from, to) {
@@ -1435,10 +1464,19 @@ function handleLessonMove(from, to) {
       }
       statusEl.className = 'lesson-status ok';
       statusEl.textContent = 'Все звёзды собраны! Урок пройден.';
+      coachSay(`Браво! Все звёзды собраны, урок «${lesson.title}» пройден! Нажимай «Следующий урок».`);
       renderLessonsList();
     } else {
       statusEl.className = 'lesson-status ok';
       statusEl.textContent = `Собрано звёзд: ${collected} из ${state.practiceTotalStars}`;
+      if (starIdx !== -1) {
+        const left = state.practiceStars.length;
+        coachSay(
+          left === 1
+            ? 'Отлично! Осталась последняя звезда!'
+            : `Молодец! Звезда собрана, осталось ещё ${left}.`
+        );
+      }
       // Auto-select piece after moving so the player can tap the next star seamlessly!
       selectSquare(to, false);
     }
@@ -1480,6 +1518,7 @@ function checkLessonMove(moveInput) {
     sound.playBlunder();
     statusEl.className = 'lesson-status err';
     statusEl.textContent = 'Не тот ход — прочитай задание и попробуй ещё раз!';
+    coachSay('Не совсем так. Посмотри внимательнее на позицию и попробуй другой ход!');
     renderBoard(false);
     return;
   }
@@ -1504,6 +1543,7 @@ function checkLessonMove(moveInput) {
   if (step.reply && state.lessonStep < lesson.steps.length) {
     statusEl.className = 'lesson-status ok';
     statusEl.textContent = 'Отлично! Продолжай комбинацию...';
+    coachSay('Бриллиантовый ход! Соперник отвечает — теперь завершай комбинацию матом!');
     const curGen = state.gameGen;
     setTimeout(() => {
       if (curGen !== state.gameGen || state.mode !== 'lessons') return;
@@ -1527,6 +1567,7 @@ function checkLessonMove(moveInput) {
     }
     statusEl.className = 'lesson-status ok';
     statusEl.textContent = 'Урок пройден! Отличная работа.';
+    coachSay(`Отлично! Урок «${lesson.title}» пройден! Можешь переходить к следующему.`);
     renderLessonsList();
   }
 }
@@ -1553,6 +1594,7 @@ function switchMode(newMode) {
   if (isLessons) {
     loadLesson(state.lessonIdx);
   } else {
+    coach.stop();
     resetGame(false);
   }
 }
@@ -1597,6 +1639,23 @@ $('btn-lesson-retry').addEventListener('click', () => loadLesson(state.lessonIdx
 $('btn-lesson-next').addEventListener('click', () => {
   const next = (state.lessonIdx + 1) % LESSONS.length;
   loadLesson(next);
+});
+
+$('btn-coach-replay').addEventListener('click', () => {
+  coach.replay();
+});
+
+$('btn-coach-voice').addEventListener('click', (e) => {
+  coach.enabled = !coach.enabled;
+  e.currentTarget.innerHTML = coach.enabled ? ICONS.soundOn : ICONS.soundOff;
+  const sub = $('coach-sub');
+  if (!coach.enabled) {
+    coach.stop();
+    if (sub) sub.textContent = 'Голос выключен';
+  } else {
+    if (sub) sub.textContent = 'Голосовые комментарии';
+    coach.replay();
+  }
 });
 $('btn-gameover-new').addEventListener('click', () => resetGame(true));
 $('btn-gameover-close').addEventListener('click', () => gameoverOverlay.classList.add('hidden'));

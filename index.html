@@ -171,11 +171,29 @@
         </div>
 
         <div class="panel-card mode-card hidden" id="lessons-panel">
+          <!-- Voice Coach Box -->
+          <div class="coach-box" id="coach-box">
+            <div class="coach-head">
+              <div class="coach-id">
+                <span class="coach-avatar" id="coach-avatar"></span>
+                <div>
+                  <div class="coach-name">Тренер</div>
+                  <div class="coach-sub" id="coach-sub">Голосовые комментарии</div>
+                </div>
+              </div>
+              <div class="coach-btns">
+                <button type="button" id="btn-coach-replay" class="icon-btn tiny-ico" title="Повторить голосом"></button>
+                <button type="button" id="btn-coach-voice" class="icon-btn tiny-ico" title="Вкл/выкл голос тренера"></button>
+              </div>
+            </div>
+            <div class="coach-bubble" id="coach-bubble">Привет! Выбери урок и нажми на фигуру.</div>
+          </div>
+
           <div class="lesson-top-row">
             <span class="lesson-cat" id="lesson-cat">Фигуры</span>
             <span class="lesson-progress" id="lesson-progress">Пройдено: 0 / 25</span>
           </div>
-          <div class="lesson-title" id="lesson-title">Урок 1. Ход ладьи</div>
+          <div class="lesson-title" id="lesson-title">Урок 1. Ладья</div>
           <div class="lesson-desc" id="lesson-desc"></div>
           <div class="lesson-status hidden" id="lesson-status"></div>
           <div class="lesson-actions">
