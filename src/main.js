@@ -5,12 +5,7 @@ import { ICONS, getBadgeHtml } from './icons.js';
 import { LESSONS, getPracticePieceMoves } from './lessons.js';
 import { sound } from './sound.js';
 import { coach } from './coach.js';
-import {
-  classifyMove,
-  getAIMove,
-  formatEval,
-  PIECE_VALUES,
-} from './engine.js';
+import { PIECE_VALUES, formatEval } from './constants.js';
 import EngineWorker from './engine.worker.js?worker';
 import { OnlineManager } from './online.js';
 
@@ -228,12 +223,13 @@ function applyStealTurn(targetColor) {
   return true;
 }
 
-// Off-main-thread Web Worker so moves are NEVER blocked while analysis runs!
+// Lazy off-main-thread Web Worker (not spawned until first move/AI turn -> saves RAM!)
 let engineWorker = null;
+let workerFailed = false;
 let workerJobId = 0;
 
-function initEngineWorker() {
-  if (typeof Worker === 'undefined') return;
+function ensureEngineWorker() {
+  if (engineWorker || workerFailed || typeof Worker === 'undefined') return engineWorker;
   try {
     engineWorker = new EngineWorker();
     engineWorker.onmessage = function (e) {
@@ -250,12 +246,14 @@ function initEngineWorker() {
     };
     engineWorker.onerror = function () {
       engineWorker = null;
+      workerFailed = true;
     };
   } catch (err) {
     engineWorker = null;
+    workerFailed = true;
   }
+  return engineWorker;
 }
-initEngineWorker();
 
 // DOM refs
 const $ = (id) => document.getElementById(id);
@@ -521,28 +519,39 @@ function canInteractWithColor(color) {
   return true; // local
 }
 
+// Cache last board orientation & captured HTML to skip redundant DOM writes on taps/quiet moves
+let lastBoardFlipped = null;
+let lastTopCapHtml = '';
+let lastBotCapHtml = '';
+
 function renderBoard(boardChanged = true) {
   const isStarPractice = state.mode === 'lessons' && Boolean(state.practicePiece);
-  const board = isStarPractice ? null : state.chess.board();
+  const rawBoard = isStarPractice ? null : state.chess._board;
+  const fallbackBoard = isStarPractice || rawBoard ? null : state.chess.board();
   const inCheck = isStarPractice ? false : state.chess.inCheck();
   const turn = isStarPractice ? 'w' : state.chess.turn();
   const legalTargets = state.legalTargets;
 
-  const ranks = state.flipped ? [...RANKS].reverse() : RANKS;
-  const files = state.flipped ? [...FILES].reverse() : FILES;
+  const flipChanged = lastBoardFlipped !== state.flipped;
+  lastBoardFlipped = state.flipped;
 
   for (let i = 0; i < 64; i++) {
-    const r = Math.floor(i / 8);
-    const c = i % 8;
-    const rank = ranks[r];
-    const file = files[c];
+    const r = i >> 3;
+    const c = i & 7;
+    const realR = state.flipped ? 7 - r : r;
+    const realC = state.flipped ? 7 - c : c;
+    const rank = RANKS[realR];
+    const file = FILES[realC];
     const sqName = file + rank;
-    const realR = RANKS.indexOf(rank);
-    const realC = FILES.indexOf(file);
-    const isLight = (realR + realC) % 2 === 0;
+    const isLight = ((realR + realC) & 1) === 0;
     const cell = squareCells[i];
 
-    cell.sqEl.dataset.square = sqName;
+    // Only update static square coords & dataset when board orientation changes (saves 192 DOM writes/tap)
+    if (flipChanged) {
+      cell.sqEl.dataset.square = sqName;
+      cell.rankEl.textContent = c === 0 ? rank : '';
+      cell.fileEl.textContent = r === 7 ? file : '';
+    }
 
     let piece = null;
     let omni = null;
@@ -554,18 +563,21 @@ function renderBoard(boardChanged = true) {
         piece = state.practicePiece;
         pieceKey = piece.color + piece.type.toUpperCase();
       } else {
-        const obs = state.practiceObstacles.find((o) => o.square === sqName);
-        if (obs) {
-          piece = obs;
-          pieceKey = obs.color + obs.type.toUpperCase();
-        } else if (state.practiceStars.indexOf(sqName) !== -1) {
+        for (let k = 0; k < state.practiceObstacles.length; k++) {
+          if (state.practiceObstacles[k].square === sqName) {
+            piece = state.practiceObstacles[k];
+            pieceKey = piece.color + piece.type.toUpperCase();
+            break;
+          }
+        }
+        if (!piece && state.practiceStars.indexOf(sqName) !== -1) {
           isStarSq = true;
           pieceKey = 'star';
         }
       }
     } else {
-      piece = board[realR][realC];
-      omni = getOmniAt(sqName);
+      piece = rawBoard ? rawBoard[(realR << 4) | realC] : fallbackBoard[realR][realC];
+      omni = state.omniPieces.length ? getOmniAt(sqName) : null;
       pieceKey = omni
         ? omni.color + 'X'
         : piece
@@ -585,12 +597,10 @@ function renderBoard(boardChanged = true) {
     if (isCheckKing) cls += ' in-check';
     if (cell.sqEl.className !== cls) cell.sqEl.className = cls;
 
-    cell.sqEl.draggable = isStarPractice
+    const canDrag = isStarPractice
       ? Boolean(!state.lessonSolved && state.practicePiece.square === sqName)
       : Boolean(activePiece && canInteractWithColor(activePiece.color));
-
-    cell.rankEl.textContent = c === 0 ? rank : '';
-    cell.fileEl.textContent = r === 7 ? file : '';
+    if (cell.sqEl.draggable !== canDrag) cell.sqEl.draggable = canDrag;
 
     // Piece or star image (only update src when changed)
     if (pieceKey !== cell.lastPieceKey) {
@@ -606,7 +616,8 @@ function renderBoard(boardChanged = true) {
 
     // Legal move indicator (avoid allocating a Set on every render)
     if (legalTargets.length > 0 && legalTargets.indexOf(sqName) !== -1) {
-      cell.legalEl.className = activePiece || isStarSq ? 'legal-ring' : 'legal-dot';
+      const targetCls = activePiece || isStarSq ? 'legal-ring' : 'legal-dot';
+      if (cell.legalEl.className !== targetCls) cell.legalEl.className = targetCls;
     } else if (cell.legalEl.className !== 'hidden') {
       cell.legalEl.className = 'hidden';
     }
@@ -911,8 +922,9 @@ function applyMove(moveInput, { broadcast = true, triggerAI = true } = {}) {
     promotion: move.promotion,
   };
 
-  if (engineWorker) {
-    engineWorker.postMessage({
+  const worker = ensureEngineWorker();
+  if (worker) {
+    worker.postMessage({
       cmd: 'classify',
       id: ++workerJobId,
       gen,
@@ -922,11 +934,11 @@ function applyMove(moveInput, { broadcast = true, triggerAI = true } = {}) {
       sanHistory,
     });
   } else {
-    setTimeout(() => {
+    import('./engine.js').then((eng) => {
       if (gen !== state.gameGen) return;
-      const result = classifyMove(fenBefore, plainMove, sanHistory);
+      const result = eng.classifyMove(fenBefore, plainMove, sanHistory);
       handleMoveClassified(moveIdx, plainMove, result);
-    }, 0);
+    });
   }
 
   // Trigger AI move immediately in parallel (queued right behind classification in worker)
@@ -1009,13 +1021,14 @@ function scheduleAIMove() {
   const level = state.aiLevel;
   const gen = state.gameGen;
 
-  if (engineWorker) {
+  const worker = ensureEngineWorker();
+  if (worker) {
     setTimeout(() => {
       if (gen !== state.gameGen || state.gameOver || state.mode !== 'ai') {
         state.aiThinking = false;
         return;
       }
-      engineWorker.postMessage({
+      worker.postMessage({
         cmd: 'ai',
         id: ++workerJobId,
         gen,
@@ -1029,14 +1042,20 @@ function scheduleAIMove() {
         state.aiThinking = false;
         return;
       }
-      const aiMove = getAIMove(fen, level);
-      state.aiThinking = false;
-      if (aiMove) {
-        applyMove(
-          { from: aiMove.from, to: aiMove.to, promotion: aiMove.promotion },
-          { broadcast: false, triggerAI: false }
-        );
-      }
+      import('./engine.js').then((eng) => {
+        if (gen !== state.gameGen || state.gameOver || state.mode !== 'ai') {
+          state.aiThinking = false;
+          return;
+        }
+        const aiMove = eng.getAIMove(fen, level);
+        state.aiThinking = false;
+        if (aiMove) {
+          applyMove(
+            { from: aiMove.from, to: aiMove.to, promotion: aiMove.promotion },
+            { broadcast: false, triggerAI: false }
+          );
+        }
+      });
     }, 200);
   }
 }
@@ -1200,11 +1219,24 @@ function updateCapturedPieces() {
   const countW = { p: 0, n: 0, b: 0, r: 0, q: 0 };
   const countB = { p: 0, n: 0, b: 0, r: 0, q: 0 };
 
-  for (const row of state.chess.board()) {
-    for (const sq of row) {
-      if (!sq || sq.type === 'k') continue;
-      if (sq.color === 'w') countW[sq.type]++;
-      else countB[sq.type]++;
+  const raw = state.chess._board;
+  if (raw && raw.length === 128) {
+    for (let r = 0; r < 8; r++) {
+      const rowBase = r << 4;
+      for (let c = 0; c < 8; c++) {
+        const sq = raw[rowBase | c];
+        if (!sq || sq.type === 'k') continue;
+        if (sq.color === 'w') countW[sq.type]++;
+        else countB[sq.type]++;
+      }
+    }
+  } else {
+    for (const row of state.chess.board()) {
+      for (const sq of row) {
+        if (!sq || sq.type === 'k') continue;
+        if (sq.color === 'w') countW[sq.type]++;
+        else countB[sq.type]++;
+      }
     }
   }
 
@@ -1235,8 +1267,18 @@ function updateCapturedPieces() {
     capturedByBlack.join('') + (diff < 0 ? `<span class="mat-diff">+${-diff}</span>` : '');
 
   const topIsWhite = state.flipped;
-  $('top-captured').innerHTML = topIsWhite ? whiteHtml : blackHtml;
-  $('bottom-captured').innerHTML = topIsWhite ? blackHtml : whiteHtml;
+  const topHtml = topIsWhite ? whiteHtml : blackHtml;
+  const botHtml = topIsWhite ? blackHtml : whiteHtml;
+
+  // Skip innerHTML DOM reparsing if captured pieces did not change
+  if (topHtml !== lastTopCapHtml) {
+    lastTopCapHtml = topHtml;
+    $('top-captured').innerHTML = topHtml;
+  }
+  if (botHtml !== lastBotCapHtml) {
+    lastBotCapHtml = botHtml;
+    $('bottom-captured').innerHTML = botHtml;
+  }
 }
 
 function checkGameOver() {

@@ -1,14 +1,6 @@
 import { Chess } from 'chess.js';
-
-// Piece values in centipawns
-export const PIECE_VALUES = {
-  p: 100,
-  n: 320,
-  b: 330,
-  r: 500,
-  q: 900,
-  k: 20000,
-};
+import { PIECE_VALUES, formatEval } from './constants.js';
+export { PIECE_VALUES, formatEval };
 
 // Piece-Square Tables (from White's perspective, rank 8 -> rank 1)
 const PST = {
@@ -113,29 +105,50 @@ export function isBookMove(sanHistory) {
   return BOOK_PREFIXES.has(sanHistory.join(' '));
 }
 
-// Fast static evaluation from White's perspective (in centipawns).
-// Does NOT call isCheckmate/isDraw/isStalemate (which re-generate all moves) — callers handle terminal nodes once!
+// Zero-allocation static evaluation using chess.js 0x88 _board directly (fallback to board()).
+// Eliminates 73 heap allocations per leaf node (~100,000 fewer allocations per move!).
 export function evaluateBoard(chess) {
-  const board = chess.board();
   let score = 0;
   let whiteBishops = 0;
   let blackBishops = 0;
 
-  for (let r = 0; r < 8; r++) {
-    const row = board[r];
-    for (let c = 0; c < 8; c++) {
-      const sq = row[c];
-      if (!sq) continue;
-      const val = PIECE_VALUES[sq.type];
-      const idx = sq.color === 'w' ? r * 8 + c : (7 - r) * 8 + c;
-      const pstVal = PST[sq.type][idx];
-
-      if (sq.color === 'w') {
-        score += val + pstVal;
-        if (sq.type === 'b') whiteBishops++;
-      } else {
-        score -= val + pstVal;
-        if (sq.type === 'b') blackBishops++;
+  const raw = chess._board;
+  if (raw && raw.length === 128) {
+    for (let r = 0; r < 8; r++) {
+      const rowBase = r << 4;
+      const pstRowW = r << 3;
+      const pstRowB = (7 - r) << 3;
+      for (let c = 0; c < 8; c++) {
+        const sq = raw[rowBase | c];
+        if (!sq) continue;
+        const type = sq.type;
+        const val = PIECE_VALUES[type];
+        if (sq.color === 'w') {
+          score += val + PST[type][pstRowW | c];
+          if (type === 'b') whiteBishops++;
+        } else {
+          score -= val + PST[type][pstRowB | c];
+          if (type === 'b') blackBishops++;
+        }
+      }
+    }
+  } else {
+    const board = chess.board();
+    for (let r = 0; r < 8; r++) {
+      const row = board[r];
+      for (let c = 0; c < 8; c++) {
+        const sq = row[c];
+        if (!sq) continue;
+        const val = PIECE_VALUES[sq.type];
+        const idx = sq.color === 'w' ? r * 8 + c : (7 - r) * 8 + c;
+        const pstVal = PST[sq.type][idx];
+        if (sq.color === 'w') {
+          score += val + pstVal;
+          if (sq.type === 'b') whiteBishops++;
+        } else {
+          score -= val + pstVal;
+          if (sq.type === 'b') blackBishops++;
+        }
       }
     }
   }
@@ -146,32 +159,19 @@ export function evaluateBoard(chess) {
   return score;
 }
 
-// Pure material balance from White's perspective
-export function getMaterialBalance(chess) {
-  const board = chess.board();
-  let mat = 0;
-  for (let r = 0; r < 8; r++) {
-    for (let c = 0; c < 8; c++) {
-      const sq = board[r][c];
-      if (!sq || sq.type === 'k') continue;
-      mat += sq.color === 'w' ? PIECE_VALUES[sq.type] : -PIECE_VALUES[sq.type];
-    }
-  }
-  return mat;
-}
-
+// Fast pre-scored move ordering (computes score once per move instead of O(N log N) string scans)
 function orderMoves(moves) {
-  return moves.sort((a, b) => {
-    let sa = 0;
-    let sb = 0;
-    if (a.captured) sa += 10 * PIECE_VALUES[a.captured] - PIECE_VALUES[a.piece];
-    if (b.captured) sb += 10 * PIECE_VALUES[b.captured] - PIECE_VALUES[b.piece];
-    if (a.promotion) sa += PIECE_VALUES[a.promotion];
-    if (b.promotion) sb += PIECE_VALUES[b.promotion];
-    if (a.san.includes('+')) sa += 40;
-    if (b.san.includes('+')) sb += 40;
-    return sb - sa;
-  });
+  const n = moves.length;
+  if (n <= 1) return moves;
+  for (let i = 0; i < n; i++) {
+    const m = moves[i];
+    let s = 0;
+    if (m.captured) s += 10 * PIECE_VALUES[m.captured] - PIECE_VALUES[m.piece];
+    if (m.promotion) s += PIECE_VALUES[m.promotion];
+    if (m.san && m.san.indexOf('+') !== -1) s += 40;
+    m._ord = s;
+  }
+  return moves.sort((a, b) => b._ord - a._ord);
 }
 
 // Reusable scratch Chess instance + 1-slot analysis cache (avoids double-searching AI's own move!)
@@ -639,16 +639,4 @@ export function classifyMove(fenBefore, playedMove, sanHistory) {
       ? { from: bestMove.from, to: bestMove.to, san: bestMove.san }
       : null,
   };
-}
-
-export function formatEval(evalWhite) {
-  if (Math.abs(evalWhite) > 90000) {
-    const sign = evalWhite > 0 ? '+' : '-';
-    const plies = Math.max(1, Math.round((99999 - Math.abs(evalWhite)) / 100));
-    const movesToMate = Math.max(1, Math.ceil(plies / 2));
-    return `${sign}M${movesToMate}`;
-  }
-  const pawns = evalWhite / 100;
-  const sign = pawns > 0 ? '+' : '';
-  return `${sign}${pawns.toFixed(1)}`;
 }
