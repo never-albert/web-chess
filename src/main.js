@@ -1307,6 +1307,18 @@ function renderLessonsList() {
   }
   listEl.innerHTML = '';
   listEl.appendChild(frag);
+
+  // Keep active lesson visible inside scroll list (Safari 12 safe scrollTop)
+  const activeBtn = listEl.children[state.lessonIdx];
+  if (activeBtn) {
+    const top = activeBtn.offsetTop - listEl.offsetTop;
+    const bottom = top + activeBtn.offsetHeight;
+    if (top < listEl.scrollTop) {
+      listEl.scrollTop = Math.max(0, top - 8);
+    } else if (bottom > listEl.scrollTop + listEl.clientHeight) {
+      listEl.scrollTop = bottom - listEl.clientHeight + 8;
+    }
+  }
 }
 
 function loadLesson(idx) {

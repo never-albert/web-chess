@@ -259,7 +259,7 @@ body {
 
 .mode-tabs {
   display: flex;
-  gap: 6px;
+  flex-wrap: wrap;
   background: #181714;
   padding: 4px;
   border-radius: 10px;
@@ -758,7 +758,10 @@ button:active {
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 8px;
+  min-height: 54px;
   cursor: pointer;
+  touch-action: manipulation;
+  -webkit-appearance: none;
 }
 
 .promo-choice:hover {
@@ -1053,12 +1056,12 @@ input[type="text"]:focus {
 .moves-list {
   height: 210px;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   background: #181714;
   border-radius: 8px;
   padding: 6px;
   display: flex;
   flex-direction: column;
-  gap: 3px;
   margin-bottom: 10px;
   contain: content;
 }
@@ -1136,19 +1139,24 @@ input[type="text"]:focus {
   font-weight: 600;
 }
 
-/* Lessons Panel */
+/* Lessons Panel (Safari 12 / iPad Mini friendly — explicit margins instead of flex gap) */
+#lessons-panel {
+  display: block;
+}
+
 .lesson-top-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   font-size: 12px;
+  margin-bottom: 8px;
 }
 
 .lesson-cat {
   background: rgba(129, 182, 76, 0.16);
   color: var(--accent);
   border: 1px solid rgba(129, 182, 76, 0.35);
-  padding: 2px 8px;
+  padding: 3px 9px;
   border-radius: 999px;
   font-weight: 700;
 }
@@ -1162,12 +1170,14 @@ input[type="text"]:focus {
   font-size: 17px;
   font-weight: 800;
   color: var(--text);
+  margin-bottom: 6px;
 }
 
 .lesson-desc {
   font-size: 13.5px;
   color: var(--muted);
   line-height: 1.48;
+  margin-bottom: 10px;
 }
 
 .lesson-status {
@@ -1175,6 +1185,7 @@ input[type="text"]:focus {
   border-radius: 8px;
   font-size: 13px;
   font-weight: 700;
+  margin-bottom: 10px;
 }
 
 .lesson-status.ok {
@@ -1192,17 +1203,26 @@ input[type="text"]:focus {
 .lesson-actions {
   display: grid;
   grid-template-columns: 1fr 1fr;
+  grid-gap: 8px;
   gap: 8px;
+  margin-bottom: 12px;
+}
+
+.lesson-actions button {
+  min-height: 40px;
+  touch-action: manipulation;
+  -webkit-appearance: none;
 }
 
 .lesson-list-heading {
-  margin-top: 6px;
-  margin-bottom: 4px;
+  margin-top: 2px;
+  margin-bottom: 6px;
 }
 
 .lessons-list {
-  max-height: 310px;
+  max-height: 280px;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   background: #181714;
   border-radius: 8px;
   padding: 6px;
@@ -1211,6 +1231,7 @@ input[type="text"]:focus {
 
 .lesson-item {
   width: 100%;
+  min-height: 40px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1218,12 +1239,14 @@ input[type="text"]:focus {
   background: transparent;
   border: 1px solid transparent;
   color: var(--text);
-  padding: 7px 9px;
+  padding: 9px 10px;
   border-radius: 7px;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
-  margin-bottom: 3px;
+  touch-action: manipulation;
+  -webkit-appearance: none;
+  margin-bottom: 4px;
 }
 
 .lesson-item:hover {
@@ -1279,17 +1302,21 @@ input[type="text"]:focus {
   height: 11px;
 }
 
-/* Tablet & iPad Mini 4 (768x1024 portrait & 1024x768 landscape) */
+/* Tablet & iPad Mini (768x1024 portrait & 1024x768 landscape) */
 @media (max-width: 1060px) {
   #app {
-    padding: 10px 12px 20px;
+    padding: 8px 10px 18px;
   }
   .workspace {
-    grid-template-columns: minmax(0, 520px) minmax(270px, 1fr);
-    gap: 14px;
+    grid-template-columns: minmax(0, 500px) minmax(260px, 1fr);
+    grid-gap: 12px;
+    gap: 12px;
   }
   .moves-list {
     height: 165px;
+  }
+  .lessons-list {
+    max-height: 230px;
   }
 }
 
@@ -1298,9 +1325,12 @@ input[type="text"]:focus {
     grid-template-columns: 1fr;
   }
   .board-section {
-    max-width: 540px;
+    max-width: 490px;
     width: 100%;
     margin: 0 auto;
+  }
+  .lessons-list {
+    max-height: 220px;
   }
 }
 
