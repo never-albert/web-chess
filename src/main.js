@@ -2,7 +2,7 @@ import './styles.css';
 import { Chess } from 'chess.js';
 import { PIECE_IMAGES } from './pieces.js';
 import { ICONS, getBadgeHtml } from './icons.js';
-import { LESSONS } from './lessons.js';
+import { LESSONS, getPracticePieceMoves } from './lessons.js';
 import { sound } from './sound.js';
 import {
   classifyMove,
@@ -51,6 +51,10 @@ const state = {
   lessonStep: 0,
   lessonSolved: false,
   lessonsDone: loadLessonsDone(),
+  practicePiece: null, // { type, color, square } for Lichess-style star lessons
+  practiceStars: [], // ['a8', 'h8', ...]
+  practiceTotalStars: 0,
+  practiceObstacles: [], // [{ type, color, square }]
 };
 
 function loadLessonsDone() {
@@ -303,6 +307,16 @@ function initBoardDOM() {
     sqEl.addEventListener('click', () => onSquareClick(sqEl.dataset.square));
     sqEl.addEventListener('dragstart', (e) => {
       const sqName = sqEl.dataset.square;
+      if (state.mode === 'lessons' && state.practicePiece) {
+        if (state.practicePiece.square !== sqName || state.lessonSolved) {
+          e.preventDefault();
+          return;
+        }
+        selectSquare(sqName, false);
+        e.dataTransfer.setData('text/plain', sqName);
+        e.dataTransfer.effectAllowed = 'move';
+        return;
+      }
       const omni = getOmniAt(sqName);
       const piece = omni || state.chess.get(sqName);
       if (!piece || !canInteractWithColor(piece.color)) {
@@ -425,14 +439,7 @@ function updatePlayerLabels() {
       topAvatar.innerHTML = ICONS.bot;
       bottomName.textContent = userLabel;
       bottomAvatar.innerHTML = state.playerColor === 'w' ? ICONS.kingWhite : ICONS.kingBlack;
-    } else if (state.mode === 'lessons') {
-    const lesson = LESSONS[state.lessonIdx];
-    const side = state.chess.turn() === 'w' ? 'Белые' : 'Чёрные';
-    topName.textContent = `Урок ${lesson.id} из ${LESSONS.length}`;
-    topAvatar.innerHTML = ICONS.bookOpen;
-    bottomName.textContent = `Ваш ход (${side})`;
-    bottomAvatar.innerHTML = state.chess.turn() === 'w' ? ICONS.kingWhite : ICONS.kingBlack;
-  } else {
+    } else {
       topName.textContent = userLabel;
       topAvatar.innerHTML = state.playerColor === 'w' ? ICONS.kingWhite : ICONS.kingBlack;
       bottomName.textContent = botLabel;
@@ -445,11 +452,17 @@ function updatePlayerLabels() {
     bottomAvatar.innerHTML = topIsWhite ? ICONS.kingBlack : ICONS.kingWhite;
   } else if (state.mode === 'lessons') {
     const lesson = LESSONS[state.lessonIdx];
-    const side = state.chess.turn() === 'w' ? 'Белые' : 'Чёрные';
     topName.textContent = `Урок ${lesson.id} из ${LESSONS.length}`;
     topAvatar.innerHTML = ICONS.bookOpen;
-    bottomName.textContent = `Ваш ход (${side})`;
-    bottomAvatar.innerHTML = state.chess.turn() === 'w' ? ICONS.kingWhite : ICONS.kingBlack;
+    if (lesson.type === 'stars') {
+      const collected = state.practiceTotalStars - state.practiceStars.length;
+      bottomName.textContent = `Собрано звёзд: ${collected} / ${state.practiceTotalStars}`;
+      bottomAvatar.innerHTML = ICONS.kingWhite;
+    } else {
+      const side = state.chess.turn() === 'w' ? 'Белые' : 'Чёрные';
+      bottomName.textContent = `Ваш ход (${side})`;
+      bottomAvatar.innerHTML = state.chess.turn() === 'w' ? ICONS.kingWhite : ICONS.kingBlack;
+    }
   } else {
     const mySide = state.playerColor === 'w' ? 'Белые' : 'Чёрные';
     const oppSide = state.playerColor === 'w' ? 'Чёрные' : 'Белые';
@@ -461,14 +474,7 @@ function updatePlayerLabels() {
       topAvatar.innerHTML = ICONS.globe;
       bottomName.textContent = `Вы (${mySide})`;
       bottomAvatar.innerHTML = state.playerColor === 'w' ? ICONS.kingWhite : ICONS.kingBlack;
-    } else if (state.mode === 'lessons') {
-    const lesson = LESSONS[state.lessonIdx];
-    const side = state.chess.turn() === 'w' ? 'Белые' : 'Чёрные';
-    topName.textContent = `Урок ${lesson.id} из ${LESSONS.length}`;
-    topAvatar.innerHTML = ICONS.bookOpen;
-    bottomName.textContent = `Ваш ход (${side})`;
-    bottomAvatar.innerHTML = state.chess.turn() === 'w' ? ICONS.kingWhite : ICONS.kingBlack;
-  } else {
+    } else {
       topName.textContent = `Вы (${mySide})`;
       topAvatar.innerHTML = state.playerColor === 'w' ? ICONS.kingWhite : ICONS.kingBlack;
       bottomName.textContent = `Соперник (${oppSide})`;
@@ -487,9 +493,10 @@ function canInteractWithColor(color) {
 }
 
 function renderBoard(boardChanged = true) {
-  const board = state.chess.board();
-  const inCheck = state.chess.inCheck();
-  const turn = state.chess.turn();
+  const isStarPractice = state.mode === 'lessons' && Boolean(state.practicePiece);
+  const board = isStarPractice ? null : state.chess.board();
+  const inCheck = isStarPractice ? false : state.chess.inCheck();
+  const turn = isStarPractice ? 'w' : state.chess.turn();
   const legalTargets = state.legalTargets;
 
   const ranks = state.flipped ? [...RANKS].reverse() : RANKS;
@@ -508,10 +515,39 @@ function renderBoard(boardChanged = true) {
 
     cell.sqEl.dataset.square = sqName;
 
-    const piece = board[realR][realC];
-    const omni = getOmniAt(sqName);
+    let piece = null;
+    let omni = null;
+    let isStarSq = false;
+    let pieceKey = '';
+
+    if (isStarPractice) {
+      if (state.practicePiece.square === sqName) {
+        piece = state.practicePiece;
+        pieceKey = piece.color + piece.type.toUpperCase();
+      } else {
+        const obs = state.practiceObstacles.find((o) => o.square === sqName);
+        if (obs) {
+          piece = obs;
+          pieceKey = obs.color + obs.type.toUpperCase();
+        } else if (state.practiceStars.indexOf(sqName) !== -1) {
+          isStarSq = true;
+          pieceKey = 'star';
+        }
+      }
+    } else {
+      piece = board[realR][realC];
+      omni = getOmniAt(sqName);
+      pieceKey = omni
+        ? omni.color + 'X'
+        : piece
+          ? piece.color + piece.type.toUpperCase()
+          : '';
+    }
+
     const activePiece = omni || piece;
-    const isCheckKing = Boolean(inCheck && piece && piece.type === 'k' && piece.color === turn);
+    const isCheckKing = Boolean(
+      !isStarPractice && inCheck && piece && piece.type === 'k' && piece.color === turn
+    );
 
     let cls = isLight ? 'square light' : 'square dark';
     if (state.lastMove?.from === sqName) cls += ' last-from';
@@ -520,38 +556,28 @@ function renderBoard(boardChanged = true) {
     if (isCheckKing) cls += ' in-check';
     if (cell.sqEl.className !== cls) cell.sqEl.className = cls;
 
-    cell.sqEl.draggable = Boolean(activePiece && canInteractWithColor(activePiece.color));
+    cell.sqEl.draggable = isStarPractice
+      ? Boolean(!state.lessonSolved && state.practicePiece.square === sqName)
+      : Boolean(activePiece && canInteractWithColor(activePiece.color));
 
     cell.rankEl.textContent = c === 0 ? rank : '';
     cell.fileEl.textContent = r === 7 ? file : '';
 
-    // Piece image (only update src when changed)
-    const pieceKey = omni
-      ? omni.color + 'X'
-      : piece
-        ? piece.color + piece.type.toUpperCase()
-        : '';
+    // Piece or star image (only update src when changed)
     if (pieceKey !== cell.lastPieceKey) {
       cell.lastPieceKey = pieceKey;
       if (pieceKey) {
         cell.imgEl.src = PIECE_IMAGES[pieceKey];
         cell.imgEl.alt = pieceKey;
-        cell.imgEl.className = 'piece';
-      } else if (state.mode === 'lessons') {
-    const lesson = LESSONS[state.lessonIdx];
-    const side = state.chess.turn() === 'w' ? 'Белые' : 'Чёрные';
-    topName.textContent = `Урок ${lesson.id} из ${LESSONS.length}`;
-    topAvatar.innerHTML = ICONS.bookOpen;
-    bottomName.textContent = `Ваш ход (${side})`;
-    bottomAvatar.innerHTML = state.chess.turn() === 'w' ? ICONS.kingWhite : ICONS.kingBlack;
-  } else {
+        cell.imgEl.className = isStarSq ? 'piece star-piece' : 'piece';
+      } else {
         cell.imgEl.className = 'piece hidden';
       }
     }
 
     // Legal move indicator (avoid allocating a Set on every render)
     if (legalTargets.length > 0 && legalTargets.indexOf(sqName) !== -1) {
-      cell.legalEl.className = activePiece ? 'legal-ring' : 'legal-dot';
+      cell.legalEl.className = activePiece || isStarSq ? 'legal-ring' : 'legal-dot';
     } else if (cell.legalEl.className !== 'hidden') {
       cell.legalEl.className = 'hidden';
     }
@@ -578,6 +604,24 @@ function renderBoard(boardChanged = true) {
 }
 
 function selectSquare(sqName, reRender = true) {
+  if (state.mode === 'lessons' && state.practicePiece) {
+    if (state.lessonSolved || state.practicePiece.square !== sqName) {
+      state.selectedSquare = null;
+      state.legalTargets = [];
+    } else {
+      state.selectedSquare = sqName;
+      const obsSquares = state.practiceObstacles.map((o) => o.square);
+      state.legalTargets = getPracticePieceMoves(
+        state.practicePiece.type,
+        sqName,
+        obsSquares,
+        state.practiceStars
+      );
+    }
+    if (reRender) renderBoard(false);
+    return;
+  }
+
   const omni = getOmniAt(sqName);
   if (omni && canInteractWithColor(omni.color)) {
     state.selectedSquare = sqName;
@@ -601,13 +645,6 @@ function selectSquare(sqName, reRender = true) {
   if (!piece || !canInteractWithColor(piece.color)) {
     state.selectedSquare = null;
     state.legalTargets = [];
-  } else if (state.mode === 'lessons') {
-    const lesson = LESSONS[state.lessonIdx];
-    const side = state.chess.turn() === 'w' ? 'Белые' : 'Чёрные';
-    topName.textContent = `Урок ${lesson.id} из ${LESSONS.length}`;
-    topAvatar.innerHTML = ICONS.bookOpen;
-    bottomName.textContent = `Ваш ход (${side})`;
-    bottomAvatar.innerHTML = state.chess.turn() === 'w' ? ICONS.kingWhite : ICONS.kingBlack;
   } else {
     state.selectedSquare = sqName;
     const moves = state.chess.moves({ square: sqName, verbose: true });
@@ -802,13 +839,6 @@ function applyMove(moveInput, { broadcast = true, triggerAI = true } = {}) {
     sound.playCastle();
   } else if (move.captured) {
     sound.playCapture();
-  } else if (state.mode === 'lessons') {
-    const lesson = LESSONS[state.lessonIdx];
-    const side = state.chess.turn() === 'w' ? 'Белые' : 'Чёрные';
-    topName.textContent = `Урок ${lesson.id} из ${LESSONS.length}`;
-    topAvatar.innerHTML = ICONS.bookOpen;
-    bottomName.textContent = `Ваш ход (${side})`;
-    bottomAvatar.innerHTML = state.chess.turn() === 'w' ? ICONS.kingWhite : ICONS.kingBlack;
   } else {
     sound.playMove();
   }
@@ -862,13 +892,6 @@ function applyMove(moveInput, { broadcast = true, triggerAI = true } = {}) {
       move: plainMove,
       sanHistory,
     });
-  } else if (state.mode === 'lessons') {
-    const lesson = LESSONS[state.lessonIdx];
-    const side = state.chess.turn() === 'w' ? 'Белые' : 'Чёрные';
-    topName.textContent = `Урок ${lesson.id} из ${LESSONS.length}`;
-    topAvatar.innerHTML = ICONS.bookOpen;
-    bottomName.textContent = `Ваш ход (${side})`;
-    bottomAvatar.innerHTML = state.chess.turn() === 'w' ? ICONS.kingWhite : ICONS.kingBlack;
   } else {
     setTimeout(() => {
       if (gen !== state.gameGen) return;
@@ -937,13 +960,6 @@ function scheduleAIMove() {
         level,
       });
     }, 180);
-  } else if (state.mode === 'lessons') {
-    const lesson = LESSONS[state.lessonIdx];
-    const side = state.chess.turn() === 'w' ? 'Белые' : 'Чёрные';
-    topName.textContent = `Урок ${lesson.id} из ${LESSONS.length}`;
-    topAvatar.innerHTML = ICONS.bookOpen;
-    bottomName.textContent = `Ваш ход (${side})`;
-    bottomAvatar.innerHTML = state.chess.turn() === 'w' ? ICONS.kingWhite : ICONS.kingBlack;
   } else {
     setTimeout(() => {
       if (gen !== state.gameGen || state.gameOver || state.mode !== 'ai') {
@@ -966,13 +982,6 @@ function updateEvalBar(evalWhite) {
   let whitePct = 50;
   if (Math.abs(evalWhite) > 90000) {
     whitePct = evalWhite > 0 ? 97 : 3;
-  } else if (state.mode === 'lessons') {
-    const lesson = LESSONS[state.lessonIdx];
-    const side = state.chess.turn() === 'w' ? 'Белые' : 'Чёрные';
-    topName.textContent = `Урок ${lesson.id} из ${LESSONS.length}`;
-    topAvatar.innerHTML = ICONS.bookOpen;
-    bottomName.textContent = `Ваш ход (${side})`;
-    bottomAvatar.innerHTML = state.chess.turn() === 'w' ? ICONS.kingWhite : ICONS.kingBlack;
   } else {
     const clamped = Math.max(-1000, Math.min(1000, evalWhite));
     whitePct = 50 + 46 * (2 / (1 + Math.exp(-0.004 * clamped)) - 1);
@@ -985,13 +994,6 @@ function updateEvalBar(evalWhite) {
   if (evalWhite >= 0) {
     evalLabelBottom.textContent = state.flipped ? '' : text;
     evalLabelTop.textContent = state.flipped ? text : '';
-  } else if (state.mode === 'lessons') {
-    const lesson = LESSONS[state.lessonIdx];
-    const side = state.chess.turn() === 'w' ? 'Белые' : 'Чёрные';
-    topName.textContent = `Урок ${lesson.id} из ${LESSONS.length}`;
-    topAvatar.innerHTML = ICONS.bookOpen;
-    bottomName.textContent = `Ваш ход (${side})`;
-    bottomAvatar.innerHTML = state.chess.turn() === 'w' ? ICONS.kingWhite : ICONS.kingBlack;
   } else {
     evalLabelTop.textContent = state.flipped ? '' : text;
     evalLabelBottom.textContent = state.flipped ? text : '';
@@ -1082,13 +1084,6 @@ function appendMoveHistory(entry, idx) {
     row.appendChild(createMoveCell(entry, true));
     row.appendChild(createMoveCell(null, false));
     movesListEl.appendChild(row);
-  } else if (state.mode === 'lessons') {
-    const lesson = LESSONS[state.lessonIdx];
-    const side = state.chess.turn() === 'w' ? 'Белые' : 'Чёрные';
-    topName.textContent = `Урок ${lesson.id} из ${LESSONS.length}`;
-    topAvatar.innerHTML = ICONS.bookOpen;
-    bottomName.textContent = `Ваш ход (${side})`;
-    bottomAvatar.innerHTML = state.chess.turn() === 'w' ? ICONS.kingWhite : ICONS.kingBlack;
   } else {
     const lastRow = movesListEl.lastElementChild;
     if (lastRow && lastRow.children.length >= 3) {
@@ -1228,6 +1223,10 @@ function showGameOver(iconHtml, title, subtitle) {
 function resetGame(broadcast = true) {
   state.gameGen++;
   state.chess.reset();
+  state.practicePiece = null;
+  state.practiceStars = [];
+  state.practiceTotalStars = 0;
+  state.practiceObstacles = [];
   state.omniPieces = [];
   state.nukeMovesLeft = null;
   const wrap = $('board-wrap');
@@ -1337,9 +1336,32 @@ function loadLesson(idx) {
   state.nukeMovesLeft = null;
 
   const lesson = LESSONS[safeIdx];
-  state.chess.load(lesson.fen);
-  state.playerColor = state.chess.turn();
-  state.flipped = state.playerColor === 'b';
+  if (lesson.type === 'stars') {
+    state.practicePiece = {
+      type: lesson.piece.type,
+      color: lesson.piece.color,
+      square: lesson.piece.square,
+    };
+    state.practiceStars = lesson.stars.slice();
+    state.practiceTotalStars = lesson.stars.length;
+    state.practiceObstacles = (lesson.obstacles || []).map((o) => ({
+      type: o.type,
+      color: o.color,
+      square: o.square,
+    }));
+    state.playerColor = 'w';
+    state.flipped = false;
+    // Pre-select the piece immediately so the learner sees its legal moves right away (like Lichess!)
+    selectSquare(state.practicePiece.square, false);
+  } else {
+    state.practicePiece = null;
+    state.practiceStars = [];
+    state.practiceTotalStars = 0;
+    state.practiceObstacles = [];
+    state.chess.load(lesson.fen);
+    state.playerColor = state.chess.turn();
+    state.flipped = state.playerColor === 'b';
+  }
 
   gameoverOverlay.classList.add('hidden');
   promoModal.classList.add('hidden');
@@ -1364,6 +1386,67 @@ function loadLesson(idx) {
 }
 
 function handleLessonMove(from, to) {
+  if (state.practicePiece) {
+    if (state.lessonSolved || state.practicePiece.square !== from) return;
+    const obsSquares = state.practiceObstacles.map((o) => o.square);
+    const legal = getPracticePieceMoves(
+      state.practicePiece.type,
+      from,
+      obsSquares,
+      state.practiceStars
+    );
+    if (legal.indexOf(to) === -1) {
+      state.selectedSquare = null;
+      state.legalTargets = [];
+      renderBoard(false);
+      return;
+    }
+
+    state.practicePiece.square = to;
+    state.lastMove = { from, to };
+    state.selectedSquare = null;
+    state.legalTargets = [];
+
+    const starIdx = state.practiceStars.indexOf(to);
+    const statusEl = $('lesson-status');
+    if (starIdx !== -1) {
+      state.practiceStars.splice(starIdx, 1);
+      sound.playBrilliant();
+      state.lastBadge = {
+        square: to,
+        type: 'best',
+        symbol: '★',
+        label: 'Звезда собрана!',
+      };
+    } else {
+      sound.playMove();
+      state.lastBadge = null;
+    }
+
+    const lesson = LESSONS[state.lessonIdx];
+    const collected = state.practiceTotalStars - state.practiceStars.length;
+    updatePlayerLabels();
+
+    if (state.practiceStars.length === 0) {
+      state.lessonSolved = true;
+      if (state.lessonsDone.indexOf(lesson.id) === -1) {
+        state.lessonsDone.push(lesson.id);
+        saveLessonsDone();
+      }
+      statusEl.className = 'lesson-status ok';
+      statusEl.textContent = 'Все звёзды собраны! Урок пройден.';
+      renderLessonsList();
+    } else {
+      statusEl.className = 'lesson-status ok';
+      statusEl.textContent = `Собрано звёзд: ${collected} из ${state.practiceTotalStars}`;
+      // Auto-select piece after moving so the player can tap the next star seamlessly!
+      selectSquare(to, false);
+    }
+
+    renderBoard(false);
+    return;
+  }
+
   const piece = state.chess.get(from);
   if (!piece || !canInteractWithColor(piece.color)) return;
   const legal = state.chess.moves({ square: from, verbose: true }).filter((m) => m.to === to);

@@ -118,6 +118,10 @@ const RAW_PIECES = {
       <circle cx="22.5" cy="20.5" r="3.6" fill="#1baca6" stroke="#ececec" stroke-width="1.2"/>
     </g>
   </svg>`,
+  star: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 45 45">
+    <polygon points="22.5,5 27.6,15.6 39.2,17.2 30.8,25.2 32.8,36.8 22.5,31.2 12.2,36.8 14.2,25.2 5.8,17.2 17.4,15.6" fill="#f7c631" stroke="#9e6200" stroke-width="2" stroke-linejoin="round"/>
+    <polygon points="22.5,11 25.4,17.2 32.2,18.2 27.3,22.8 28.5,29.5 22.5,26.3 16.5,29.5 17.7,22.8 12.8,18.2 19.6,17.2" fill="#fff2a6" opacity="0.75"/>
+  </svg>`,
 };
 
 export const PIECE_IMAGES = Object.fromEntries(

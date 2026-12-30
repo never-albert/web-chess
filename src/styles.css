@@ -664,6 +664,11 @@ button:active {
   pointer-events: none;
 }
 
+.piece.star-piece {
+  width: 72%;
+  height: 72%;
+}
+
 .square.drag-over {
   outline: 3px inset rgba(255, 255, 255, 0.85);
   outline-offset: -3px;
