@@ -102,15 +102,125 @@ body {
 }
 
 .board-wrap.nuke-hit {
-  animation: nukeShake 0.45s ease-out;
+  animation: nukeShake 0.55s ease-out;
 }
 
 @keyframes nukeShake {
-  0% { transform: scale(1); }
-  20% { transform: translate(-5px, 4px) scale(1.02); }
-  45% { transform: translate(5px, -4px) scale(0.99); }
-  70% { transform: translate(-3px, 2px); }
+  0% { transform: translate(0, 0) scale(1); }
+  15% { transform: translate(-7px, 5px) scale(1.02); }
+  35% { transform: translate(7px, -6px) scale(0.99); }
+  55% { transform: translate(-5px, 4px); }
+  75% { transform: translate(4px, -3px); }
   100% { transform: translate(0, 0) scale(1); }
+}
+
+/* Nuclear Strike Overlay (code 2030) */
+.nuke-overlay {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 35;
+  overflow: hidden;
+  border-radius: 10px;
+  pointer-events: none;
+}
+
+.nuke-flash {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  background: radial-gradient(circle, #ffffff 0%, #ffe066 45%, #e85d04 100%);
+  opacity: 0;
+}
+
+.nuke-shockwave {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 36%;
+  height: 36%;
+  margin-left: -18%;
+  margin-top: -18%;
+  border-radius: 50%;
+  border: 6px solid #ffe066;
+  opacity: 0;
+  transform: scale(0.15);
+}
+
+.nuke-missile {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 24%;
+  height: 24%;
+  margin-left: -12%;
+  margin-top: -12%;
+  opacity: 0;
+}
+
+.nuke-cloud {
+  position: absolute;
+  bottom: 6%;
+  left: 50%;
+  width: 78%;
+  height: 78%;
+  margin-left: -39%;
+  opacity: 0;
+  transform-origin: 50% 92%;
+  transform: scale(0.12);
+}
+
+.nuke-overlay.active .nuke-missile {
+  animation: missileStrike 0.65s cubic-bezier(0.32, 0, 0.78, 0.36) forwards;
+}
+
+.nuke-overlay.active .nuke-flash {
+  animation: nukeFlash 0.85s ease-out 0.62s forwards;
+}
+
+.nuke-overlay.active .nuke-shockwave {
+  animation: nukeWave 0.75s ease-out 0.64s forwards;
+}
+
+.nuke-overlay.active .nuke-cloud {
+  animation: mushroomRise 1.65s cubic-bezier(0.18, 0.89, 0.32, 1.08) 0.65s forwards;
+}
+
+@keyframes missileStrike {
+  0% {
+    opacity: 1;
+    transform: translate(220%, -220%) scale(0.75);
+  }
+  88% {
+    opacity: 1;
+    transform: translate(8%, -8%) scale(1.05);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.5);
+  }
+}
+
+@keyframes nukeFlash {
+  0% { opacity: 0; }
+  12% { opacity: 0.96; }
+  100% { opacity: 0; }
+}
+
+@keyframes nukeWave {
+  0% { opacity: 0.95; transform: scale(0.15); }
+  100% { opacity: 0; transform: scale(3.4); }
+}
+
+@keyframes mushroomRise {
+  0% { opacity: 0; transform: translateY(20%) scale(0.12); }
+  18% { opacity: 1; transform: translateY(0) scale(0.88); }
+  65% { opacity: 1; transform: translateY(-4%) scale(1.04); }
+  100% { opacity: 0.92; transform: translateY(-6%) scale(1.08); }
 }
 
 .btn-ico {

@@ -143,30 +143,49 @@ function tickNukeCountdown() {
 function triggerNukeExplosion() {
   state.nukeMovesLeft = null;
   state.gameGen++;
+  const strikeGen = state.gameGen;
+  state.gameOver = true;
   state.aiThinking = false;
   state.selectedSquare = null;
   state.legalTargets = [];
-  state.omniPieces = [];
 
-  // Clear all pieces from the board (visual aftermath)
-  for (let r = 0; r < 8; r++) {
-    for (let f = 0; f < 8; f++) {
-      state.chess.remove(FILES[f] + RANKS[r]);
+  const overlay = $('nuke-overlay');
+  if (overlay) {
+    overlay.classList.remove('hidden', 'active');
+    void overlay.offsetWidth;
+    overlay.classList.add('active');
+  }
+
+  // Phase 1: Incoming missile whistle
+  sound.playMissileIncoming();
+
+  // Phase 2: Impact at 630ms -> explosion sound + board shake + wipe all pieces + mushroom cloud
+  setTimeout(() => {
+    if (strikeGen !== state.gameGen) return;
+    state.omniPieces = [];
+    for (let r = 0; r < 8; r++) {
+      for (let f = 0; f < 8; f++) {
+        state.chess.remove(FILES[f] + RANKS[r]);
+      }
     }
-  }
-  state.lastBadge = null;
-  state.lastMove = null;
-  renderBoard(true);
+    state.lastBadge = null;
+    state.lastMove = null;
+    renderBoard(true);
 
-  const wrap = $('board-wrap');
-  if (wrap) {
-    wrap.classList.remove('nuke-hit');
-    void wrap.offsetWidth;
-    wrap.classList.add('nuke-hit');
-  }
+    const wrap = $('board-wrap');
+    if (wrap) {
+      wrap.classList.remove('nuke-hit');
+      void wrap.offsetWidth;
+      wrap.classList.add('nuke-hit');
+    }
+    sound.playExplosion();
+  }, 630);
 
-  sound.playExplosion();
-  showGameOver(ICONS.nuke, 'Ядерный удар!', 'Поле уничтожено — ничья');
+  // Phase 3: Show draw modal after mushroom cloud blooms
+  setTimeout(() => {
+    if (strikeGen !== state.gameGen) return;
+    showGameOver(ICONS.nuke, 'Ядерный удар!', 'Поле уничтожено — ничья');
+  }, 2150);
 }
 
 function applyStealTurn(targetColor) {
@@ -1105,6 +1124,8 @@ function resetGame(broadcast = true) {
   state.nukeMovesLeft = null;
   const wrap = $('board-wrap');
   if (wrap) wrap.classList.remove('nuke-hit');
+  const overlay = $('nuke-overlay');
+  if (overlay) overlay.classList.add('hidden'), overlay.classList.remove('active');
   const codeMsg = $('secret-code-msg');
   if (codeMsg) codeMsg.textContent = '';
   state.selectedSquare = null;

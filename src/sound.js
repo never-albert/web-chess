@@ -78,10 +78,48 @@ class SoundManager {
     this._tone(587.33, 0.3, 'triangle', 0.16, 0.24);
   }
 
+  playMissileIncoming() {
+    if (!this.enabled) return;
+    this._tone(920, 0.58, 'sine', 0.11, 0, 210);
+    this._tone(460, 0.58, 'triangle', 0.08, 0.02, 120);
+  }
+
   playExplosion() {
-    this._tone(110, 0.45, 'sawtooth', 0.22, 0, 28);
-    this._tone(75, 0.55, 'triangle', 0.25, 0.04, 22);
-    this._tone(160, 0.25, 'square', 0.1, 0, 40);
+    if (!this.enabled) return;
+    const ctx = this._ensureCtx();
+    if (!ctx) return;
+
+    // Deep sub-bass boom
+    this._tone(120, 0.65, 'sawtooth', 0.24, 0, 26);
+    this._tone(82, 0.85, 'triangle', 0.28, 0.02, 20);
+    this._tone(175, 0.35, 'square', 0.12, 0, 38);
+
+    // Filtered white-noise blast rumble
+    try {
+      const sampleRate = ctx.sampleRate || 44100;
+      const length = Math.floor(sampleRate * 0.9);
+      const buffer = ctx.createBuffer(1, length, sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < length; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / length, 1.5);
+      }
+      const noise = ctx.createBufferSource();
+      noise.buffer = buffer;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(650, ctx.currentTime);
+      filter.frequency.exponentialRampToValueAtTime(90, ctx.currentTime + 0.85);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.32, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.88);
+
+      noise.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      noise.start(ctx.currentTime);
+    } catch (e) {}
   }
 }
 

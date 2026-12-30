@@ -54,6 +54,41 @@
           <!-- Chess Board Wrapper -->
           <div class="board-wrap" id="board-wrap">
             <div class="board" id="board"></div>
+            <!-- Nuclear Strike Animation Overlay (code 2030) -->
+            <div class="nuke-overlay hidden" id="nuke-overlay" aria-hidden="true">
+              <div class="nuke-flash"></div>
+              <div class="nuke-shockwave"></div>
+              <svg class="nuke-missile" viewBox="0 0 80 80">
+                <g transform="rotate(135 40 40)">
+                  <path d="M40 6 C46 16 48 28 48 44 L32 44 C32 28 34 16 40 6 Z" fill="#e6e4de" stroke="#222" stroke-width="2"/>
+                  <path d="M35 16 L45 16 L46 22 L34 22 Z" fill="#ca3431"/>
+                  <path d="M32 36 L22 48 L32 46 Z" fill="#ca3431"/>
+                  <path d="M48 36 L58 48 L48 46 Z" fill="#ca3431"/>
+                  <rect x="35" y="44" width="10" height="5" fill="#444"/>
+                  <path d="M35 49 Q40 74 45 49 Z" fill="#ff9f1c"/>
+                  <path d="M37 49 Q40 66 43 49 Z" fill="#fff3b0"/>
+                </g>
+              </svg>
+              <svg class="nuke-cloud" viewBox="0 0 220 220">
+                <!-- Base dust ring -->
+                <ellipse cx="110" cy="196" rx="76" ry="14" fill="#d97724" opacity="0.85"/>
+                <ellipse cx="110" cy="194" rx="54" ry="9" fill="#f7c631" opacity="0.9"/>
+                <!-- Stem -->
+                <path d="M90 194 C94 160 96 130 92 98 L128 98 C124 130 126 160 130 194 Z" fill="#e86f24"/>
+                <path d="M100 194 C102 162 103 132 101 98 L119 98 C117 132 118 162 120 194 Z" fill="#ffbe3b"/>
+                <!-- Mid ring -->
+                <ellipse cx="110" cy="134" rx="34" ry="8" fill="#f2d398" opacity="0.78"/>
+                <!-- Mushroom cap -->
+                <ellipse cx="110" cy="86" rx="78" ry="38" fill="#c94a1a"/>
+                <circle cx="64" cy="82" r="30" fill="#df5b1c"/>
+                <circle cx="156" cy="82" r="30" fill="#df5b1c"/>
+                <circle cx="88" cy="64" r="34" fill="#f07b22"/>
+                <circle cx="132" cy="64" r="34" fill="#f07b22"/>
+                <circle cx="110" cy="56" r="36" fill="#ff9f1c"/>
+                <ellipse cx="110" cy="68" rx="48" ry="18" fill="#ffe066" opacity="0.85"/>
+                <ellipse cx="110" cy="94" rx="64" ry="14" fill="#7a2614" opacity="0.45"/>
+              </svg>
+            </div>
             <!-- Promotion Modal -->
             <div class="promo-modal hidden" id="promo-modal">
               <div class="promo-card">
