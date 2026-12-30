@@ -19,6 +19,7 @@
         <button type="button" class="mode-btn" data-mode="local"><span class="btn-ico" data-ico="users"></span><span>На двоих</span></button>
         <button type="button" class="mode-btn" data-mode="online"><span class="btn-ico" data-ico="globe"></span><span>Онлайн</span></button>
         <button type="button" class="mode-btn" data-mode="lessons"><span class="btn-ico" data-ico="bookOpen"></span><span>Уроки</span></button>
+        <button type="button" class="mode-btn" data-mode="sandbox"><span class="btn-ico" data-ico="sandbox"></span><span>Песочница</span></button>
       </div>
       <div class="topbar-actions">
         <button type="button" id="btn-game-coach" class="icon-btn active-ico" title="Голос тренера в партии (вкл/выкл)"></button>
@@ -205,6 +206,54 @@
           </div>
           <div class="card-title lesson-list-heading">Все уроки (25)</div>
           <div class="lessons-list" id="lessons-list"></div>
+        </div>
+
+        <div class="panel-card mode-card hidden" id="sandbox-panel">
+          <div class="card-title">Песочница</div>
+
+          <div class="sandbox-toggles">
+            <label class="switch-row" for="chk-sandbox-bot">
+              <span class="switch-label">Бот за противника</span>
+              <span class="switch">
+                <input type="checkbox" id="chk-sandbox-bot" />
+                <span class="switch-slider"></span>
+              </span>
+            </label>
+            <label class="switch-row" for="chk-sandbox-legal">
+              <span class="switch-label">Legal (правила ходов)</span>
+              <span class="switch">
+                <input type="checkbox" id="chk-sandbox-legal" checked />
+                <span class="switch-slider"></span>
+              </span>
+            </label>
+          </div>
+
+          <div class="sandbox-hint" id="sandbox-hint">
+            Выбери «Двигать» чтобы ходить фигурами, или выбери фигуру/звезду/конфету и нажимай на клетки доски.
+          </div>
+
+          <div class="sandbox-tools-row" id="sandbox-tools-row">
+            <button type="button" class="tool-btn active" data-tool="move">
+              <span class="btn-ico" data-ico="hand"></span><span>Двигать</span>
+            </button>
+            <button type="button" class="tool-btn" data-tool="erase">
+              <span class="btn-ico" data-ico="eraser"></span><span>Убрать</span>
+            </button>
+          </div>
+
+          <div class="sandbox-palette-label">Белые фигуры</div>
+          <div class="sandbox-palette" id="sandbox-palette-w"></div>
+
+          <div class="sandbox-palette-label">Чёрные фигуры</div>
+          <div class="sandbox-palette" id="sandbox-palette-b"></div>
+
+          <div class="sandbox-palette-label">Особые предметы</div>
+          <div class="sandbox-palette sandbox-special" id="sandbox-palette-s"></div>
+
+          <div class="sandbox-actions">
+            <button type="button" id="btn-sandbox-start" class="secondary-btn">Начальная</button>
+            <button type="button" id="btn-sandbox-clear" class="danger-btn">Очистить поле</button>
+          </div>
         </div>
 
         <!-- Move Evaluation Banner -->

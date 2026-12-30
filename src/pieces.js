@@ -122,6 +122,16 @@ const RAW_PIECES = {
     <polygon points="22.5,5 27.6,15.6 39.2,17.2 30.8,25.2 32.8,36.8 22.5,31.2 12.2,36.8 14.2,25.2 5.8,17.2 17.4,15.6" fill="#f7c631" stroke="#9e6200" stroke-width="2" stroke-linejoin="round"/>
     <polygon points="22.5,11 25.4,17.2 32.2,18.2 27.3,22.8 28.5,29.5 22.5,26.3 16.5,29.5 17.7,22.8 12.8,18.2 19.6,17.2" fill="#fff2a6" opacity="0.75"/>
   </svg>`,
+  candy: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 45 45">
+    <g transform="rotate(-30 22.5 22.5)" stroke="#7a1b3c" stroke-width="1.8" stroke-linejoin="round">
+      <polygon points="4,15 13,22.5 4,30 7,22.5" fill="#ff5d8f"/>
+      <polygon points="41,15 32,22.5 41,30 38,22.5" fill="#ff5d8f"/>
+      <ellipse cx="22.5" cy="22.5" rx="11.5" ry="9" fill="#ff477e"/>
+      <path d="M16 15.5 Q22.5 22.5 16 29.5" fill="none" stroke="#fff0f5" stroke-width="2.4" stroke-linecap="round"/>
+      <path d="M22.5 13.8 Q29 22.5 22.5 31.2" fill="none" stroke="#ffe066" stroke-width="2.4" stroke-linecap="round"/>
+      <path d="M29 15.5 Q33 22.5 29 29.5" fill="none" stroke="#fff0f5" stroke-width="2.2" stroke-linecap="round"/>
+    </g>
+  </svg>`,
 };
 
 export const PIECE_IMAGES = Object.fromEntries(

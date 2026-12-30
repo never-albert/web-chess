@@ -53,6 +53,12 @@ const state = {
   practiceObstacles: [], // [{ type, color, square }]
   gameCoachEnabled: true,
   isFullscreen: false,
+  sandboxBoard: {}, // { e4: 'wQ', d5: 'star', f6: 'candy', ... }
+  sandboxTool: 'move', // 'move' | 'erase' | pieceKey
+  sandboxLegal: true,
+  sandboxBot: false,
+  sandboxTurn: 'w',
+  sandboxInitialized: false,
 };
 
 function loadLessonsDone() {
@@ -239,7 +245,11 @@ function ensureEngineWorker() {
         handleMoveClassified(msg.moveIdx, msg.move, msg.result);
       } else if (msg.cmd === 'aiMove') {
         state.aiThinking = false;
-        if (!state.gameOver && state.mode === 'ai' && msg.move) {
+        if (msg.sandbox) {
+          if (state.mode === 'sandbox' && state.sandboxBot && msg.move) {
+            applySandboxMove(msg.move.from, msg.move.to, false, msg.move.promotion);
+          }
+        } else if (!state.gameOver && state.mode === 'ai' && msg.move) {
           applyMove(msg.move, { broadcast: false, triggerAI: false });
         }
       }
@@ -308,6 +318,16 @@ function initBoardDOM() {
     sqEl.addEventListener('click', () => onSquareClick(sqEl.dataset.square));
     sqEl.addEventListener('dragstart', (e) => {
       const sqName = sqEl.dataset.square;
+      if (state.mode === 'sandbox') {
+        if (state.sandboxTool !== 'move' || !state.sandboxBoard[sqName] || state.aiThinking) {
+          e.preventDefault();
+          return;
+        }
+        selectSquare(sqName, false);
+        e.dataTransfer.setData('text/plain', sqName);
+        e.dataTransfer.effectAllowed = 'move';
+        return;
+      }
       if (state.mode === 'lessons' && state.practicePiece) {
         if (state.practicePiece.square !== sqName || state.lessonSolved) {
           e.preventDefault();
@@ -477,6 +497,13 @@ function updatePlayerLabels() {
     topAvatar.innerHTML = topIsWhite ? ICONS.kingWhite : ICONS.kingBlack;
     bottomName.textContent = topIsWhite ? 'Чёрные (Игрок 2)' : 'Белые (Игрок 1)';
     bottomAvatar.innerHTML = topIsWhite ? ICONS.kingBlack : ICONS.kingWhite;
+  } else if (state.mode === 'sandbox') {
+    topName.textContent = state.sandboxBot ? 'Песочница • Бот вкл.' : 'Песочница';
+    topAvatar.innerHTML = state.sandboxBot ? ICONS.bot : ICONS.sandbox;
+    bottomName.textContent = state.sandboxLegal
+      ? 'Режим: Legal (по правилам)'
+      : 'Режим: Свободный (куда угодно)';
+    bottomAvatar.innerHTML = ICONS.hand;
   } else if (state.mode === 'lessons') {
     const lesson = LESSONS[state.lessonIdx];
     topName.textContent = `Урок ${lesson.id} из ${LESSONS.length}`;
@@ -525,11 +552,12 @@ let lastTopCapHtml = '';
 let lastBotCapHtml = '';
 
 function renderBoard(boardChanged = true) {
+  const isSandbox = state.mode === 'sandbox';
   const isStarPractice = state.mode === 'lessons' && Boolean(state.practicePiece);
-  const rawBoard = isStarPractice ? null : state.chess._board;
-  const fallbackBoard = isStarPractice || rawBoard ? null : state.chess.board();
-  const inCheck = isStarPractice ? false : state.chess.inCheck();
-  const turn = isStarPractice ? 'w' : state.chess.turn();
+  const rawBoard = isSandbox || isStarPractice ? null : state.chess._board;
+  const fallbackBoard = isSandbox || isStarPractice || rawBoard ? null : state.chess.board();
+  const inCheck = isSandbox || isStarPractice ? false : state.chess.inCheck();
+  const turn = isSandbox ? state.sandboxTurn : isStarPractice ? 'w' : state.chess.turn();
   const legalTargets = state.legalTargets;
 
   const flipChanged = lastBoardFlipped !== state.flipped;
@@ -558,7 +586,13 @@ function renderBoard(boardChanged = true) {
     let isStarSq = false;
     let pieceKey = '';
 
-    if (isStarPractice) {
+    if (isSandbox) {
+      pieceKey = state.sandboxBoard[sqName] || '';
+      isStarSq = pieceKey === 'star' || pieceKey === 'candy';
+      if (pieceKey && !isStarSq) {
+        piece = { color: pieceKey[0], type: pieceKey[1].toLowerCase() };
+      }
+    } else if (isStarPractice) {
       if (state.practicePiece.square === sqName) {
         piece = state.practicePiece;
         pieceKey = piece.color + piece.type.toUpperCase();
@@ -587,7 +621,7 @@ function renderBoard(boardChanged = true) {
 
     const activePiece = omni || piece;
     const isCheckKing = Boolean(
-      !isStarPractice && inCheck && piece && piece.type === 'k' && piece.color === turn
+      !isSandbox && !isStarPractice && inCheck && piece && piece.type === 'k' && piece.color === turn
     );
 
     let cls = isLight ? 'square light' : 'square dark';
@@ -597,9 +631,11 @@ function renderBoard(boardChanged = true) {
     if (isCheckKing) cls += ' in-check';
     if (cell.sqEl.className !== cls) cell.sqEl.className = cls;
 
-    const canDrag = isStarPractice
-      ? Boolean(!state.lessonSolved && state.practicePiece.square === sqName)
-      : Boolean(activePiece && canInteractWithColor(activePiece.color));
+    const canDrag = isSandbox
+      ? Boolean(state.sandboxTool === 'move' && pieceKey && !state.aiThinking)
+      : isStarPractice
+        ? Boolean(!state.lessonSolved && state.practicePiece.square === sqName)
+        : Boolean(activePiece && canInteractWithColor(activePiece.color));
     if (cell.sqEl.draggable !== canDrag) cell.sqEl.draggable = canDrag;
 
     // Piece or star image (only update src when changed)
@@ -644,6 +680,22 @@ function renderBoard(boardChanged = true) {
 }
 
 function selectSquare(sqName, reRender = true) {
+  if (state.mode === 'sandbox') {
+    const item = state.sandboxBoard[sqName];
+    if (!item || state.sandboxTool !== 'move' || state.aiThinking) {
+      state.selectedSquare = null;
+      state.legalTargets = [];
+    } else if (!state.sandboxLegal) {
+      state.selectedSquare = sqName;
+      state.legalTargets = []; // Free mode: can move to any square without cluttering 63 dots
+    } else {
+      state.selectedSquare = sqName;
+      state.legalTargets = getSandboxLegalTargets(sqName);
+    }
+    if (reRender) renderBoard(false);
+    return;
+  }
+
   if (state.mode === 'lessons' && state.practicePiece) {
     if (state.lessonSolved || state.practicePiece.square !== sqName) {
       state.selectedSquare = null;
@@ -701,6 +753,10 @@ function selectSquare(sqName, reRender = true) {
 }
 
 function onSquareClick(sqName) {
+  if (state.mode === 'sandbox') {
+    handleSandboxClick(sqName);
+    return;
+  }
   if (state.selectedSquare && state.legalTargets.includes(sqName)) {
     tryUserMove(state.selectedSquare, sqName);
     return;
@@ -715,6 +771,10 @@ function onSquareClick(sqName) {
 }
 
 function tryUserMove(from, to) {
+  if (state.mode === 'sandbox') {
+    handleSandboxDrop(from, to);
+    return;
+  }
   if (state.mode === 'lessons') {
     handleLessonMove(from, to);
     return;
@@ -1656,6 +1716,369 @@ function checkLessonMove(moveInput) {
   }
 }
 
+// === Sandbox Mode Logic ===
+const sandboxChess = new Chess();
+
+function initSandboxPalettes() {
+  const fill = (containerId, items) => {
+    const el = $(containerId);
+    if (!el) return;
+    el.innerHTML = '';
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'pal-btn';
+      btn.dataset.tool = item.key;
+      btn.title = item.label;
+      btn.innerHTML =
+        `<img src="${PIECE_IMAGES[item.key]}" alt="${item.label}" />` +
+        (item.showText ? `<span>${item.label}</span>` : '');
+      btn.addEventListener('click', () => setSandboxTool(item.key));
+      el.appendChild(btn);
+    }
+  };
+
+  fill('sandbox-palette-w', [
+    { key: 'wK', label: 'Белый король' },
+    { key: 'wQ', label: 'Белый ферзь' },
+    { key: 'wR', label: 'Белая ладья' },
+    { key: 'wB', label: 'Белый слон' },
+    { key: 'wN', label: 'Белый конь' },
+    { key: 'wP', label: 'Белая пешка' },
+  ]);
+  fill('sandbox-palette-b', [
+    { key: 'bK', label: 'Чёрный король' },
+    { key: 'bQ', label: 'Чёрный ферзь' },
+    { key: 'bR', label: 'Чёрная ладья' },
+    { key: 'bB', label: 'Чёрный слон' },
+    { key: 'bN', label: 'Чёрный конь' },
+    { key: 'bP', label: 'Чёрная пешка' },
+  ]);
+  fill('sandbox-palette-s', [
+    { key: 'star', label: 'Звезда', showText: true },
+    { key: 'candy', label: 'Конфета', showText: true },
+  ]);
+
+  document.querySelectorAll('#sandbox-tools-row .tool-btn').forEach((btn) => {
+    btn.addEventListener('click', () => setSandboxTool(btn.dataset.tool));
+  });
+}
+
+function setSandboxTool(tool) {
+  state.sandboxTool = tool;
+  state.selectedSquare = null;
+  state.legalTargets = [];
+  document.querySelectorAll('#sandbox-panel [data-tool]').forEach((el) => {
+    el.classList.toggle('active', el.dataset.tool === tool);
+  });
+  renderBoard(false);
+}
+
+function setSandboxStandardPosition() {
+  state.sandboxBoard = {
+    a8: 'bR', b8: 'bN', c8: 'bB', d8: 'bQ', e8: 'bK', f8: 'bB', g8: 'bN', h8: 'bR',
+    a7: 'bP', b7: 'bP', c7: 'bP', d7: 'bP', e7: 'bP', f7: 'bP', g7: 'bP', h7: 'bP',
+    a2: 'wP', b2: 'wP', c2: 'wP', d2: 'wP', e2: 'wP', f2: 'wP', g2: 'wP', h2: 'wP',
+    a1: 'wR', b1: 'wN', c1: 'wB', d1: 'wQ', e1: 'wK', f1: 'wB', g1: 'wN', h1: 'wR',
+  };
+  state.sandboxTurn = 'w';
+  state.selectedSquare = null;
+  state.legalTargets = [];
+  state.lastMove = null;
+  state.lastBadge = null;
+  state.aiThinking = false;
+  state.gameGen++;
+  renderBoard(false);
+}
+
+function clearSandboxBoard() {
+  state.sandboxBoard = {};
+  state.sandboxTurn = 'w';
+  state.selectedSquare = null;
+  state.legalTargets = [];
+  state.lastMove = null;
+  state.lastBadge = null;
+  state.aiThinking = false;
+  state.gameGen++;
+  renderBoard(false);
+}
+
+function sandboxBoardToFen(turnColor) {
+  let wKings = 0;
+  let bKings = 0;
+  const rows = [];
+  for (let r = 0; r < 8; r++) {
+    let rowStr = '';
+    let empty = 0;
+    for (let c = 0; c < 8; c++) {
+      const sq = FILES[c] + RANKS[r];
+      const key = state.sandboxBoard[sq];
+      if (!key || key === 'star' || key === 'candy') {
+        empty++;
+      } else {
+        if (empty > 0) {
+          rowStr += empty;
+          empty = 0;
+        }
+        const ch = key[0] === 'w' ? key[1].toUpperCase() : key[1].toLowerCase();
+        if (key === 'wK') wKings++;
+        if (key === 'bK') bKings++;
+        rowStr += ch;
+      }
+    }
+    if (empty > 0) rowStr += empty;
+    rows.push(rowStr);
+  }
+  if (wKings !== 1 || bKings !== 1) return null;
+  return `${rows.join('/')} ${turnColor} - - 0 1`;
+}
+
+function getCustomSandboxPieceMoves(pieceKey, fromSq) {
+  if (!pieceKey || pieceKey === 'star' || pieceKey === 'candy') return [];
+  const color = pieceKey[0];
+  const type = pieceKey[1].toLowerCase();
+  const r = RANKS.indexOf(fromSq[1]);
+  const c = FILES.indexOf(fromSq[0]);
+  const out = [];
+
+  const isFriendly = (sq) => {
+    const k = state.sandboxBoard[sq];
+    return Boolean(k && k !== 'star' && k !== 'candy' && k[0] === color);
+  };
+  const isOccupied = (sq) => Boolean(state.sandboxBoard[sq]);
+
+  const slide = (dirs) => {
+    for (let d = 0; d < dirs.length; d++) {
+      let nr = r + dirs[d][0];
+      let nc = c + dirs[d][1];
+      while (nr >= 0 && nr <= 7 && nc >= 0 && nc <= 7) {
+        const sq = FILES[nc] + RANKS[nr];
+        if (isFriendly(sq)) break;
+        out.push(sq);
+        if (isOccupied(sq)) break;
+        nr += dirs[d][0];
+        nc += dirs[d][1];
+      }
+    }
+  };
+
+  if (type === 'r') slide([[-1, 0], [1, 0], [0, -1], [0, 1]]);
+  else if (type === 'b') slide([[-1, -1], [-1, 1], [1, -1], [1, 1]]);
+  else if (type === 'q') slide([[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [-1, 1], [1, -1], [1, 1]]);
+  else if (type === 'n') {
+    const j = [[-2, -1], [-2, 1], [-1, -2], [-1, 2], [1, -2], [1, 2], [2, -1], [2, 1]];
+    for (let i = 0; i < j.length; i++) {
+      const nr = r + j[i][0];
+      const nc = c + j[i][1];
+      if (nr >= 0 && nr <= 7 && nc >= 0 && nc <= 7) {
+        const sq = FILES[nc] + RANKS[nr];
+        if (!isFriendly(sq)) out.push(sq);
+      }
+    }
+  } else if (type === 'k') {
+    const s = [[-1, -1], [-1, 0], [-1, 1], [0, -1], [0, 1], [1, -1], [1, 0], [1, 1]];
+    for (let i = 0; i < s.length; i++) {
+      const nr = r + s[i][0];
+      const nc = c + s[i][1];
+      if (nr >= 0 && nr <= 7 && nc >= 0 && nc <= 7) {
+        const sq = FILES[nc] + RANKS[nr];
+        if (!isFriendly(sq)) out.push(sq);
+      }
+    }
+  } else if (type === 'p') {
+    const dir = color === 'w' ? -1 : 1;
+    const startRank = color === 'w' ? 6 : 1;
+    const nr1 = r + dir;
+    if (nr1 >= 0 && nr1 <= 7) {
+      const f1 = FILES[c] + RANKS[nr1];
+      if (!isOccupied(f1)) {
+        out.push(f1);
+        const nr2 = r + dir * 2;
+        if (r === startRank && nr2 >= 0 && nr2 <= 7) {
+          const f2 = FILES[c] + RANKS[nr2];
+          if (!isOccupied(f2)) out.push(f2);
+        }
+      }
+      for (const dc of [-1, 1]) {
+        const nc = c + dc;
+        if (nc >= 0 && nc <= 7) {
+          const capSq = FILES[nc] + RANKS[nr1];
+          if (isOccupied(capSq) && !isFriendly(capSq)) out.push(capSq);
+        }
+      }
+    }
+  }
+  return out;
+}
+
+function getSandboxLegalTargets(sqName) {
+  const key = state.sandboxBoard[sqName];
+  if (!key || key === 'star' || key === 'candy') return [];
+  const color = key[0];
+  const fen = sandboxBoardToFen(color);
+  if (fen) {
+    try {
+      sandboxChess.load(fen);
+      const moves = sandboxChess.moves({ square: sqName, verbose: true });
+      const res = [];
+      for (let i = 0; i < moves.length; i++) {
+        if (res.indexOf(moves[i].to) === -1) res.push(moves[i].to);
+      }
+      return res;
+    } catch (e) {}
+  }
+  return getCustomSandboxPieceMoves(key, sqName);
+}
+
+function handleSandboxClick(sqName) {
+  if (state.aiThinking) return;
+
+  if (state.sandboxTool === 'erase') {
+    if (state.sandboxBoard[sqName]) {
+      delete state.sandboxBoard[sqName];
+      sound.playMove();
+      renderBoard(false);
+    }
+    return;
+  }
+
+  if (state.sandboxTool !== 'move') {
+    if (state.sandboxBoard[sqName] === state.sandboxTool) {
+      delete state.sandboxBoard[sqName];
+      sound.playMove();
+    } else {
+      state.sandboxBoard[sqName] = state.sandboxTool;
+      if (state.sandboxTool === 'star' || state.sandboxTool === 'candy') sound.playBrilliant();
+      else sound.playMove();
+    }
+    renderBoard(false);
+    return;
+  }
+
+  // Move tool
+  if (state.selectedSquare && state.selectedSquare !== sqName) {
+    if (!state.sandboxLegal) {
+      applySandboxMove(state.selectedSquare, sqName, true);
+      return;
+    }
+    if (state.legalTargets.indexOf(sqName) !== -1) {
+      applySandboxMove(state.selectedSquare, sqName, true);
+      return;
+    }
+  }
+
+  if (state.selectedSquare === sqName) {
+    state.selectedSquare = null;
+    state.legalTargets = [];
+    renderBoard(false);
+    return;
+  }
+
+  selectSquare(sqName, true);
+}
+
+function handleSandboxDrop(from, to) {
+  if (state.sandboxTool !== 'move' || state.aiThinking || !state.sandboxBoard[from]) return;
+  if (!state.sandboxLegal) {
+    applySandboxMove(from, to, true);
+    return;
+  }
+  const legal = getSandboxLegalTargets(from);
+  if (legal.indexOf(to) !== -1) {
+    applySandboxMove(from, to, true);
+  } else {
+    state.selectedSquare = null;
+    state.legalTargets = [];
+    renderBoard(false);
+  }
+}
+
+function applySandboxMove(from, to, triggerBot, promotion) {
+  const moved = state.sandboxBoard[from];
+  if (!moved) return;
+  const target = state.sandboxBoard[to];
+
+  delete state.sandboxBoard[from];
+  let finalKey = moved;
+  if (moved === 'wP' && to[1] === '8') finalKey = 'w' + (promotion ? promotion.toUpperCase() : 'Q');
+  if (moved === 'bP' && to[1] === '1') finalKey = 'b' + (promotion ? promotion.toUpperCase() : 'Q');
+  state.sandboxBoard[to] = finalKey;
+
+  state.selectedSquare = null;
+  state.legalTargets = [];
+  state.lastMove = { from, to };
+  state.lastBadge = null;
+
+  if (target === 'star' || target === 'candy') {
+    sound.playBrilliant();
+  } else if (target) {
+    sound.playCapture();
+  } else {
+    sound.playMove();
+  }
+
+  const movedColor = moved === 'star' || moved === 'candy' ? 'w' : moved[0];
+  const oppColor = movedColor === 'w' ? 'b' : 'w';
+  state.sandboxTurn = oppColor;
+  renderBoard(false);
+
+  if (triggerBot && state.sandboxBot) {
+    scheduleSandboxBotMove(oppColor);
+  }
+}
+
+function scheduleSandboxBotMove(botColor) {
+  state.aiThinking = true;
+  const gen = state.gameGen;
+  const fen = sandboxBoardToFen(botColor);
+  const worker = fen ? ensureEngineWorker() : null;
+
+  if (fen && worker) {
+    setTimeout(() => {
+      if (gen !== state.gameGen || state.mode !== 'sandbox' || !state.sandboxBot) {
+        state.aiThinking = false;
+        return;
+      }
+      worker.postMessage({
+        cmd: 'ai',
+        id: ++workerJobId,
+        gen,
+        fen,
+        level: state.aiLevel,
+        sandbox: true,
+      });
+    }, 240);
+    return;
+  }
+
+  // Fallback smart move for custom boards (without both kings)
+  setTimeout(() => {
+    state.aiThinking = false;
+    if (gen !== state.gameGen || state.mode !== 'sandbox' || !state.sandboxBot) return;
+
+    const candidates = [];
+    const squares = Object.keys(state.sandboxBoard);
+    for (let i = 0; i < squares.length; i++) {
+      const sq = squares[i];
+      const key = state.sandboxBoard[sq];
+      if (!key || key === 'star' || key === 'candy' || key[0] !== botColor) continue;
+      const targets = getCustomSandboxPieceMoves(key, sq);
+      for (let j = 0; j < targets.length; j++) {
+        const dst = targets[j];
+        const t = state.sandboxBoard[dst];
+        let score = Math.random() * 15;
+        if (t === 'star' || t === 'candy') score += 450;
+        else if (t) score += (PIECE_VALUES[t[1].toLowerCase()] || 100) + 100;
+        candidates.push({ from: sq, to: dst, score });
+      }
+    }
+    if (!candidates.length) return;
+    candidates.sort((a, b) => b.score - a.score);
+    applySandboxMove(candidates[0].from, candidates[0].to, false);
+  }, 260);
+}
+
 // === Event Listeners ===
 function switchMode(newMode) {
   if (!newMode) return;
@@ -1665,18 +2088,33 @@ function switchMode(newMode) {
   state.mode = newMode;
 
   const isLessons = state.mode === 'lessons';
+  const isSandbox = state.mode === 'sandbox';
+  const isSpecialMode = isLessons || isSandbox;
+
   $('ai-settings').classList.toggle('hidden', state.mode !== 'ai');
   $('online-settings').classList.toggle('hidden', state.mode !== 'online');
   $('lessons-panel').classList.toggle('hidden', !isLessons);
-  $('eval-feedback').classList.toggle('hidden', isLessons);
-  document.querySelector('.stats-card').classList.toggle('hidden', isLessons);
-  document.querySelector('.history-card').classList.toggle('hidden', isLessons);
+  $('sandbox-panel').classList.toggle('hidden', !isSandbox);
+  $('eval-feedback').classList.toggle('hidden', isSpecialMode);
+  document.querySelector('.stats-card').classList.toggle('hidden', isSpecialMode);
+  document.querySelector('.history-card').classList.toggle('hidden', isSpecialMode);
 
   if (state.mode !== 'online') {
     online.destroy();
   }
   if (isLessons) {
     loadLesson(state.lessonIdx);
+  } else if (isSandbox) {
+    coach.stop();
+    if (!state.sandboxInitialized) {
+      state.sandboxInitialized = true;
+      setSandboxStandardPosition();
+    } else {
+      state.selectedSquare = null;
+      state.legalTargets = [];
+      renderBoard(false);
+    }
+    updatePlayerLabels();
   } else {
     coach.stop();
     resetGame(false);
@@ -1717,8 +2155,25 @@ $('player-color').addEventListener('change', (e) => {
 
 $('btn-new').addEventListener('click', () => {
   if (state.mode === 'lessons') loadLesson(state.lessonIdx);
+  else if (state.mode === 'sandbox') setSandboxStandardPosition();
   else resetGame(true);
 });
+
+$('chk-sandbox-bot').addEventListener('change', (e) => {
+  state.sandboxBot = e.target.checked;
+  updatePlayerLabels();
+});
+
+$('chk-sandbox-legal').addEventListener('change', (e) => {
+  state.sandboxLegal = e.target.checked;
+  state.selectedSquare = null;
+  state.legalTargets = [];
+  updatePlayerLabels();
+  renderBoard(false);
+});
+
+$('btn-sandbox-start').addEventListener('click', () => setSandboxStandardPosition());
+$('btn-sandbox-clear').addEventListener('click', () => clearSandboxBoard());
 $('btn-lesson-retry').addEventListener('click', () => loadLesson(state.lessonIdx));
 $('btn-lesson-next').addEventListener('click', () => {
   const next = (state.lessonIdx + 1) % LESSONS.length;
@@ -1959,8 +2414,9 @@ if (secretForm) {
   });
 }
 
-// Initialize icons, persistent board DOM, and start
+// Initialize icons, sandbox palette, persistent board DOM, and start
 initStaticIcons();
+initSandboxPalettes();
 initBoardDOM();
 const urlParams = new URLSearchParams(window.location.search);
 const roomParam = urlParams.get('room');

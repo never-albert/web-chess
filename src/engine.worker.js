@@ -20,6 +20,7 @@ self.onmessage = function (e) {
       cmd: 'aiMove',
       id: msg.id,
       gen: msg.gen,
+      sandbox: Boolean(msg.sandbox),
       move: aiMove
         ? { from: aiMove.from, to: aiMove.to, promotion: aiMove.promotion }
         : null,
