@@ -45,6 +45,7 @@ const state = {
   pendingPromo: null, // { from, to }
   gameGen: 0,
   omniPieces: [], // [{ square, color }] — special "2027" pieces that can move anywhere
+  nukeMovesLeft: null, // countdown for secret code 2030
 };
 
 function getOmniAt(sq) {
@@ -118,6 +119,54 @@ function applyQueensSpawn(wSq, bSq) {
   }
   sound.playBrilliant();
   renderBoard(true);
+}
+
+function armNuke(movesUntilImpact) {
+  state.nukeMovesLeft = movesUntilImpact;
+  sound.playCheck();
+  const msgEl = $('secret-code-msg');
+  if (msgEl) {
+    msgEl.textContent = 'Ядерная ракета запущена! Удар в течение 6 ходов...';
+  }
+}
+
+function tickNukeCountdown() {
+  if (state.nukeMovesLeft === null || state.gameOver) return false;
+  state.nukeMovesLeft--;
+  if (state.nukeMovesLeft <= 0) {
+    triggerNukeExplosion();
+    return true;
+  }
+  return false;
+}
+
+function triggerNukeExplosion() {
+  state.nukeMovesLeft = null;
+  state.gameGen++;
+  state.aiThinking = false;
+  state.selectedSquare = null;
+  state.legalTargets = [];
+  state.omniPieces = [];
+
+  // Clear all pieces from the board (visual aftermath)
+  for (let r = 0; r < 8; r++) {
+    for (let f = 0; f < 8; f++) {
+      state.chess.remove(FILES[f] + RANKS[r]);
+    }
+  }
+  state.lastBadge = null;
+  state.lastMove = null;
+  renderBoard(true);
+
+  const wrap = $('board-wrap');
+  if (wrap) {
+    wrap.classList.remove('nuke-hit');
+    void wrap.offsetWidth;
+    wrap.classList.add('nuke-hit');
+  }
+
+  sound.playExplosion();
+  showGameOver(ICONS.nuke, 'Ядерный удар!', 'Поле уничтожено — ничья');
 }
 
 function applyStealTurn(targetColor) {
@@ -294,6 +343,8 @@ const online = new OnlineManager({
       applyQueensSpawn(payload.wSq, payload.bSq);
     } else if (payload.code === '1111') {
       applyStealTurn(payload.targetColor);
+    } else if (payload.code === '2030' && typeof payload.movesUntilImpact === 'number') {
+      armNuke(payload.movesUntilImpact);
     }
   },
 });
@@ -634,6 +685,7 @@ function applyOmniMove(from, to, { broadcast = true, triggerAI = true } = {}) {
   updateEvalBar(entry.evalWhite);
   renderBoard(true);
 
+  if (tickNukeCountdown()) return;
   if (checkGameOver()) return;
   if (triggerAI && state.mode === 'ai' && state.chess.turn() !== state.playerColor) {
     scheduleAIMove();
@@ -692,6 +744,7 @@ function applyMove(moveInput, { broadcast = true, triggerAI = true } = {}) {
   appendMoveHistory(entry, moveIdx);
   renderBoard(true);
 
+  if (tickNukeCountdown()) return;
   const isOver = checkGameOver();
 
   // Kick off move analysis in Web Worker (non-blocking!)
@@ -1049,6 +1102,9 @@ function resetGame(broadcast = true) {
   state.gameGen++;
   state.chess.reset();
   state.omniPieces = [];
+  state.nukeMovesLeft = null;
+  const wrap = $('board-wrap');
+  if (wrap) wrap.classList.remove('nuke-hit');
   const codeMsg = $('secret-code-msg');
   if (codeMsg) codeMsg.textContent = '';
   state.selectedSquare = null;
@@ -1282,6 +1338,17 @@ if (secretForm) {
         online.sendCodeAction({ code: '1111', targetColor });
       }
       msgEl.textContent = `Ход перехвачен! Сейчас ходят ${targetColor === 'w' ? 'Белые' : 'Чёрные'}.`;
+    } else if (val === '2030') {
+      if (state.gameOver) return;
+      if (state.nukeMovesLeft !== null) {
+        msgEl.textContent = 'Ракета уже в полёте!';
+        return;
+      }
+      const movesUntilImpact = Math.floor(Math.random() * 6) + 1;
+      armNuke(movesUntilImpact);
+      if (state.mode === 'online') {
+        online.sendCodeAction({ code: '2030', movesUntilImpact });
+      }
     } else if (val) {
       msgEl.textContent = 'Неверный код';
       setTimeout(() => {

@@ -77,6 +77,12 @@ class SoundManager {
     this._tone(493.88, 0.15, 'triangle', 0.15, 0.12);
     this._tone(587.33, 0.3, 'triangle', 0.16, 0.24);
   }
+
+  playExplosion() {
+    this._tone(110, 0.45, 'sawtooth', 0.22, 0, 28);
+    this._tone(75, 0.55, 'triangle', 0.25, 0.04, 22);
+    this._tone(160, 0.25, 'square', 0.1, 0, 40);
+  }
 }
 
 export const sound = new SoundManager();

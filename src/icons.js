@@ -35,6 +35,8 @@ export const ICONS = {
     '<svg class="badge-svg" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.3l-5.9 3.2 1.2-6.5-4.8-4.6 6.6-.9L12 2.5z"/></svg>',
   check:
     '<svg class="badge-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>',
+  nuke:
+    '<svg class="svg-ico svg-lg svg-nuke" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="2.2" fill="currentColor"/><path d="M12 2a10 10 0 0 1 8.66 5l-5.2 3a4 4 0 0 0-6.92 0l-5.2-3A10 10 0 0 1 12 2z"/><path d="M12 22a10 10 0 0 1-8.66-5l5.2-3a4 4 0 0 0 3.46 2v6z"/><path d="M12 22a10 10 0 0 0 8.66-5l-5.2-3a4 4 0 0 1-3.46 2v6z"/></svg>',
 };
 
 // Returns HTML content for a move classification badge (SVG for book/best/good, crisp text for !!/!/?!/?/??)

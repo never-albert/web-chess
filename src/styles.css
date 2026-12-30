@@ -97,6 +97,22 @@ body {
   color: var(--accent);
 }
 
+.svg-ico.svg-nuke {
+  color: #f7c631;
+}
+
+.board-wrap.nuke-hit {
+  animation: nukeShake 0.45s ease-out;
+}
+
+@keyframes nukeShake {
+  0% { transform: scale(1); }
+  20% { transform: translate(-5px, 4px) scale(1.02); }
+  45% { transform: translate(5px, -4px) scale(0.99); }
+  70% { transform: translate(-3px, 2px); }
+  100% { transform: translate(0, 0) scale(1); }
+}
+
 .btn-ico {
   display: inline-flex;
   align-items: center;
